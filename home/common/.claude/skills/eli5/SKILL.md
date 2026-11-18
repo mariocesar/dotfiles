@@ -67,7 +67,7 @@ Open with a **"Why it matters"** section on every page: the problem from step 1,
 drawn in the metaphor — the world without it next to the world with it, or the
 chain of what breaks when it's missing.
 
-Then pick 2–4 more sections from the patterns below — whichever actually fit
+Then pick 4–6 more sections from the patterns below — whichever actually fit
 this topic's shape. Don't force a pattern that doesn't apply (a static concept
 has no "roadmap"; a historical event has no "current state").
 
@@ -127,7 +127,7 @@ Publish the way the `pages` guide says, with:
 ## 7. Reply short
 
 The artifact is the explanation — don't repeat it in the chat. Reply with the
-link and two or three sentences at most: what metaphor you used and the 2–3
+link and two or three sentences at most: what metaphor you used and the 4–5
 sections you built. Do not re-explain the topic in prose after already
 explaining it visually.
 
