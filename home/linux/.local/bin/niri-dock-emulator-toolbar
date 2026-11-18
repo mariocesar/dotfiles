@@ -1,0 +1,40 @@
+#!/bin/sh
+# Keep the Android emulator's toolbar docked to the right of its phone window.
+#
+# xwayland-satellite can't parent the toolbar to the phone, so niri shows it loose.
+set -eu
+
+niri msg --json event-stream |
+    jq -n --unbuffered -r '
+        def phone: .app_id == "Emulator" and (.title // "" | startswith("Android Emulator"));
+        foreach inputs as $ev ({phones: [], emit: false};
+            if $ev.WindowsChanged then
+                .phones = [$ev.WindowsChanged.windows[] | select(phone) | .id] | .emit = true
+            elif $ev.WindowOpenedOrChanged then
+                $ev.WindowOpenedOrChanged.window as $w
+                | .phones -= [$w.id]
+                | if ($w | phone) then .phones += [$w.id] | .emit = true else .emit = false end
+            elif $ev.WindowClosed then
+                .phones -= [$ev.WindowClosed.id] | .emit = false
+            elif $ev.WindowLayoutsChanged then
+                .phones as $p | .emit = any($ev.WindowLayoutsChanged.changes[]; .[0] | IN($p[]))
+            else
+                .emit = false
+            end;
+            select(.emit) | "dock")' |
+    while read -r _; do
+        # The toolbar is the tall strip: the emulator also flashes square "Emulator" windows while booting.
+        # Relative moves, since move-floating-window counts from the working area and the layout from the view.
+        niri msg --json windows | jq -r '
+            first(.[] | select(.app_id == "Emulator" and (.title // "" | startswith("Android Emulator")))).layout as $phone
+            | first(.[] | select(.app_id == "Emulator" and .title == "Emulator" and .is_floating
+                                 and (.layout.tile_size | .[1] > .[0]))) as $bar
+            | ($phone.tile_pos_in_workspace_view // empty) as [$x, $y]
+            | ($bar.layout.tile_pos_in_workspace_view // empty) as [$bx, $by]
+            | [$x + $phone.tile_size[0] + 8 - $bx, $y - $by]
+            | select(. != [0, 0])
+            | "\($bar.id) \(map(if . < 0 then tostring else "+\(.)" end) | join(" "))"' |
+        while read -r id dx dy; do
+            niri msg action move-floating-window --id "$id" -x "$dx" -y "$dy"
+        done
+    done

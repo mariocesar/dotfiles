@@ -104,6 +104,7 @@ spawn-at-startup "bash" "-c" "wl-paste --watch cliphist store &"
 
 // Native Slack huddles open as extra windows under the same app-id; see niri-float-popups.
 spawn-at-startup "sh" "-c" "exec $HOME/.local/bin/niri-float-popups slack"
+spawn-at-startup "sh" "-c" "exec $HOME/.local/bin/niri-dock-emulator-toolbar"
 
 environment {
   XDG_CURRENT_DESKTOP "niri"
