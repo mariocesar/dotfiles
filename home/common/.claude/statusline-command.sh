@@ -9,18 +9,22 @@
 # editing by hand, so ~/.claude/settings.json stays in sync.
 set -u
 
-input=$(cat)
-get() { printf '%s' "$input" | jq -r "$1 // empty"; }
-
-cwd=$(get '.workspace.current_dir // .cwd')
-model=$(get '.model.display_name')
-effort=$(get '.effort.level')
-ctx_pct=$(get '.context_window.used_percentage')
-h5_pct=$(get '.rate_limits.five_hour.used_percentage')
-h5_reset=$(get '.rate_limits.five_hour.resets_at')
-w1_pct=$(get '.rate_limits.seven_day.used_percentage')
-w1_reset=$(get '.rate_limits.seven_day.resets_at')
-dur_ms=$(get '.cost.total_duration_ms')
+# One jq call: each costs ~25 ms, and this runs on every redraw.
+IFS=$'\x1f' read -r cwd model effort ctx_pct h5_pct h5_left w1_pct w1_left dur_s < <(
+  jq -r '
+    def pct: tonumber? | [., 0] | max | round;
+    def left: tonumber? | . - now | floor;
+    [ .workspace.current_dir // .cwd,
+      .model.display_name,
+      .effort.level,
+      (.context_window.used_percentage | pct) // null,
+      (.rate_limits.five_hour.used_percentage | pct) // null,
+      (.rate_limits.five_hour.resets_at | left) // null,
+      (.rate_limits.seven_day.used_percentage | pct) // null,
+      (.rate_limits.seven_day.resets_at | left) // null,
+      (.cost.total_duration_ms | tonumber? | . / 1000 | floor) // null
+    ] | join("\u001f")'
+)
 
 DIM='\033[2m'; RESET='\033[0m'; BOLD='\033[1m'
 CYAN='\033[36m'; GREEN='\033[32m'; YELLOW='\033[33m'; RED='\033[31m'; MAGENTA='\033[35m'
@@ -30,7 +34,7 @@ sep="${DIM}|${RESET}"
 if [[ "$cwd" == "$HOME" ]]; then
   dir_name="~"
 else
-  dir_name=$(basename "$cwd")
+  dir_name=${cwd##*/}
 fi
 dir_segment="${BOLD}${CYAN}${dir_name}${RESET}"
 
@@ -40,8 +44,6 @@ if [[ -n "${SSH_CONNECTION:-}" ]]; then
 fi
 
 # --- helpers ---
-round() { awk -v n="$1" 'BEGIN{printf "%d", (n<0?0:n)+0.5}'; }
-
 bar() {
   local pct=$1 width=10 filled empty out i
   filled=$(( (pct * width + 50) / 100 ))
@@ -92,39 +94,34 @@ fi
 # --- context window usage ---
 ctx_segment=""
 if [[ -n "$ctx_pct" ]]; then
-  ctx_int=$(round "$ctx_pct")
-  ctx_color=$(pct_color "$ctx_int")
-  ctx_segment="${ctx_color}[$(bar "$ctx_int")] ${ctx_int}%${RESET}"
+  ctx_color=$(pct_color "$ctx_pct")
+  ctx_segment="${ctx_color}[$(bar "$ctx_pct")] ${ctx_pct}%${RESET}"
 fi
 
 # --- 5-hour rate limit ---
 h5_segment=""
 if [[ -n "$h5_pct" ]]; then
-  h5_int=$(round "$h5_pct")
-  h5_color=$(pct_color "$h5_int")
-  h5_segment="${DIM}5h${RESET} ${h5_color}${h5_int}%${RESET}"
-  if [[ "$h5_reset" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-    now=$(date +%s)
-    h5_segment="${h5_segment} ${DIM}($(fmt_duration $(( ${h5_reset%.*} - now )) ))${RESET}"
+  h5_color=$(pct_color "$h5_pct")
+  h5_segment="${DIM}5h${RESET} ${h5_color}${h5_pct}%${RESET}"
+  if [[ -n "$h5_left" ]]; then
+    h5_segment="${h5_segment} ${DIM}($(fmt_duration "$h5_left"))${RESET}"
   fi
 fi
 
 # --- 7-day (1w) rate limit ---
 w1_segment=""
 if [[ -n "$w1_pct" ]]; then
-  w1_int=$(round "$w1_pct")
-  w1_color=$(pct_color "$w1_int")
-  w1_segment="${DIM}1w${RESET} ${w1_color}${w1_int}%${RESET}"
-  if [[ "$w1_reset" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-    now=$(date +%s)
-    w1_segment="${w1_segment} ${DIM}($(fmt_duration $(( ${w1_reset%.*} - now )) ))${RESET}"
+  w1_color=$(pct_color "$w1_pct")
+  w1_segment="${DIM}1w${RESET} ${w1_color}${w1_pct}%${RESET}"
+  if [[ -n "$w1_left" ]]; then
+    w1_segment="${w1_segment} ${DIM}($(fmt_duration "$w1_left"))${RESET}"
   fi
 fi
 
 # --- session duration ---
 dur_segment=""
-if [[ "$dur_ms" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-  dur_segment="${DIM}up $(fmt_duration $(( ${dur_ms%.*} / 1000 )))${RESET}"
+if [[ -n "$dur_s" ]]; then
+  dur_segment="${DIM}up $(fmt_duration "$dur_s")${RESET}"
 fi
 
 # --- assemble, skipping any segment whose data was unavailable ---
