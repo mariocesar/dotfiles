@@ -19,3 +19,4 @@ woff2-material-symbols-variable-git
 zoom
 zen-browser-bin                      # Firefox based Browser
 1password
+localsend-bin                        # Transfer from iphone to linux
