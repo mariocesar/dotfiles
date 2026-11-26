@@ -4,9 +4,12 @@ set $mod Mod1
 # A single-instance ghostty would open the window in the niri session.
 # font-size 8 is sized for niri's scale 2; this output runs at scale 1.
 set $term ghostty --gtk-single-instance=false --font-size=12
-# Lists the binds below; picking one runs it. The dock calls both through swaymsg.
+# Lists the binds below; picking one runs it. The dock calls these through swaymsg.
 set $keys sed -n 's/^bindsym //p' $HOME/.config/sway-remote/config | sed 's/[$]mod/Alt/g' | fuzzel --dmenu --prompt 'keys ' | cut -d' ' -f2- | xargs -r swaymsg
-
+# Through the unit, so its ExecStop closes the apps and they save their tabs before sway exits.
+set $end_session systemctl --user --no-block stop remote-desktop
+# Drops the viewer; the session and its windows keep running for the next open-desktop.
+set $disconnect wayvncctl -j client-list | jq -r '.[].id' | xargs -r -n1 wayvncctl client-disconnect
 # Window-sized on the Mac; TigerVNC resizes it when the window changes.
 output HEADLESS-1 resolution 1280x800 scale 1
 output * bg ~/Pictures/Wallpapers/goa-beaches-apple-aerial-3840x2160.png fill
@@ -31,12 +34,12 @@ client.urgent           #cc4444 #cc4444 #ffffff #cc4444 #cc4444
 bindsym $mod+Return exec $term
 bindsym $mod+space exec fuzzel
 bindsym $mod+Shift+slash exec $keys
+bindsym $mod+Shift+e exec $end_session
+bindsym $mod+Shift+x exec $disconnect
 bindsym $mod+q kill
 bindsym F11 fullscreen toggle
 bindsym $mod+Shift+t floating toggle
 bindsym $mod+w layout toggle tabbed split
-# Through the unit, so its ExecStop quits the apps before sway.
-bindsym $mod+Shift+e exec systemctl --user --no-block stop remote-desktop
 
 bindsym $mod+Tab focus next
 bindsym $mod+Shift+Tab focus prev

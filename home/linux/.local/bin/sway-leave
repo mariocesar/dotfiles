@@ -1,0 +1,13 @@
+#!/bin/sh
+# Ask whether to disconnect from the remote-desktop sway session or end it, then do it.
+set -eu
+
+# Escape closes fuzzel with an error: nothing chosen, nothing done.
+choice=$(printf '%s\n' 'disconnect: the apps keep running' 'end session: the apps close' |
+    fuzzel --dmenu --prompt 'leave ' --lines 2) || exit 0
+
+# Single quotes on purpose: sway expands its own $disconnect and $end_session.
+case $choice in
+    disconnect*) swaymsg exec '$disconnect' >/dev/null ;;
+    end*) swaymsg exec '$end_session' >/dev/null ;;
+esac

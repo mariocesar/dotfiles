@@ -1,4 +1,4 @@
-// Dock for the sway-remote session; $term and $keys are defined in its sway config.
+// Dock for the sway-remote session; the $variables are defined in its sway config.
 {
     "position": "bottom",
     "height": 44,
@@ -6,13 +6,30 @@
     "margin-left": 8,
     "margin-right": 8,
     "modules-left": ["sway/workspaces"],
-    "modules-center": ["image#terminal", "image#chrome", "image#zen", "image#apps", "wlr/taskbar"],
-    "modules-right": ["image#keys", "clock"],
+    "modules-center": [
+        "image#terminal",
+        "image#files",
+        "image#chrome",
+        "image#zen",
+        "image#chatgpt",
+        "image#code",
+        "image#spotify",
+        "image#minecraft",
+        "image#apps",
+        "wlr/taskbar"
+    ],
+    "modules-right": ["image#keys", "image#leave", "clock"],
 
     "image#terminal": {
         "path": "/usr/share/icons/Papirus/64x64/apps/com.mitchellh.ghostty.svg",
         "size": 32,
         "on-click": "swaymsg exec '$term'"
+    },
+    // Same commands as niri's Mod+E and the minecraft-launcher.desktop override.
+    "image#files": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/system-file-manager.svg",
+        "size": 32,
+        "on-click": "$HOME/.local/bin/lightmode nautilus --new-window"
     },
     "image#chrome": {
         "path": "/usr/share/icons/Papirus/64x64/apps/google-chrome.svg",
@@ -23,6 +40,26 @@
         "path": "/usr/share/icons/Papirus/64x64/apps/zen-browser.svg",
         "size": 32,
         "on-click": "$HOME/.local/bin/bring zen"
+    },
+    "image#chatgpt": {
+        "path": "/usr/share/pixmaps/chatgpt.png",
+        "size": 32,
+        "on-click": "chatgpt"
+    },
+    "image#code": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/visual-studio-code.svg",
+        "size": 32,
+        "on-click": "code"
+    },
+    "image#spotify": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/spotify.svg",
+        "size": 32,
+        "on-click": "spotify-launcher"
+    },
+    "image#minecraft": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/minecraft.svg",
+        "size": 32,
+        "on-click": "env SDL_VIDEO_DRIVER=wayland minecraft-launcher.sh"
     },
     "image#apps": {
         "path": "/usr/share/icons/Papirus/64x64/apps/applications-all.svg",
@@ -40,6 +77,11 @@
         "path": "/usr/share/icons/Papirus/64x64/apps/preferences-desktop-keyboard-shortcuts.svg",
         "size": 24,
         "on-click": "swaymsg exec '$keys'"
+    },
+    "image#leave": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/system-log-out.svg",
+        "size": 24,
+        "on-click": "$HOME/.local/bin/sway-leave"
     },
     "clock": {
         "format": "{:%a %d %b  %H:%M}"
