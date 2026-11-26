@@ -123,6 +123,7 @@ cask "syncthing-app"
 cask "easy-move+resize"
 cask "espanso"
 cask "keycastr"  # for showing keystrokes
+cask "tigervnc"  # open-desktop; Screen Sharing needs a password wayvnc only offers as DES
 cask "loom"
 cask "google-chrome"
 cask "codex"

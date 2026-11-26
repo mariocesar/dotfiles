@@ -1,0 +1,11 @@
+[Unit]
+Description=Headless sway + wayvnc for remote desktop (localhost only)
+
+# No [Install]: started on demand over ssh by open-desktop on the Mac.
+[Service]
+Environment=WLR_BACKENDS=headless
+Environment=XDG_CURRENT_DESKTOP=sway
+Environment=XDG_SESSION_TYPE=wayland
+UnsetEnvironment=DISPLAY NIRI_SOCKET
+# Proprietary NVIDIA driver: sway exits without the flag.
+ExecStart=/usr/bin/sway --unsupported-gpu -c %h/.config/sway-remote/config

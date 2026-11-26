@@ -1,0 +1,43 @@
+# Headless session for remote-desktop.service; never on the physical monitor.
+# niri's binds with Alt for Super, which macOS keeps for itself.
+set $mod Mod1
+
+output HEADLESS-1 resolution 1920x1080 scale 1
+
+# wayvnc needs this session's WAYLAND_DISPLAY, so sway starts it.
+exec wayvnc
+
+default_border pixel 2
+focus_follows_mouse no
+
+# A single-instance ghostty would open the window in the niri session.
+bindsym $mod+Return exec ghostty --gtk-single-instance=false
+bindsym $mod+space exec fuzzel
+bindsym $mod+q kill
+bindsym F11 fullscreen toggle
+bindsym $mod+Shift+t floating toggle
+bindsym $mod+w layout toggle tabbed split
+bindsym $mod+Shift+e exit
+
+bindsym $mod+Left focus left
+bindsym $mod+Down focus down
+bindsym $mod+Up focus up
+bindsym $mod+Right focus right
+bindsym $mod+Shift+Left move left
+bindsym $mod+Shift+Down move down
+bindsym $mod+Shift+Up move up
+bindsym $mod+Shift+Right move right
+
+bindsym $mod+1 workspace number 1
+bindsym $mod+2 workspace number 2
+bindsym $mod+3 workspace number 3
+bindsym $mod+4 workspace number 4
+bindsym $mod+Shift+1 move container to workspace number 1
+bindsym $mod+Shift+2 move container to workspace number 2
+bindsym $mod+Shift+3 move container to workspace number 3
+bindsym $mod+Shift+4 move container to workspace number 4
+
+bar {
+    position top
+    status_command while date +'%Y-%m-%d %H:%M'; do sleep 30; done
+}

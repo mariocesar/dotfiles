@@ -84,6 +84,11 @@ tailscale       # 48-tailscale.sh enables tailscaled; login stays manual: sudo t
 syncthing       # 49-syncthing.sh enables the user service
 syncthingtray   # autostarts from ~/.config/autostart/syncthingtray.desktop
 
+# Headless remote desktop: remote-desktop.service, reached over an ssh tunnel
+sway
+wayvnc
+fuzzel          # launcher in sway-remote; DMS spotlight only exists under niri
+
 # gtk-theme=adw-gtk3-dark and icon-theme=Papirus-Dark are configured; missing, GTK3 falls back to stock Adwaita and icons to hicolor
 adw-gtk-theme
 papirus-icon-theme

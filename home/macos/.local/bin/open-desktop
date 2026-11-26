@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Open the headless sway session of a Linux host in TigerVNC, over an ssh tunnel.
+set -eu
+
+host=${1:?usage: open-desktop HOST}
+
+ssh "$host" 'systemctl --user start remote-desktop && wayvncctl --wait version >/dev/null'
+# ssh stays up while the viewer holds the forwarded connection, then exits on its own.
+ssh -f -o ExitOnForwardFailure=yes -L 5901:127.0.0.1:5900 "$host" sleep 10
+open -na TigerVNC --args localhost:5901
