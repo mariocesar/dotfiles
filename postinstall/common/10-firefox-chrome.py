@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Links ~/.config/firefox/{chrome,user.js} into the default Firefox profile.
+# Links ~/.config/firefox/{chrome,user.js} and ~/.config/zen/user.js into their default profiles.
 # The profile dir name is random per machine, so it is resolved from profiles.ini.
 
 import sys
@@ -8,11 +8,6 @@ from pathlib import Path
 
 
 HOME = Path.home()
-SOURCE = HOME / ".config" / "firefox"
-PROFILE_ROOTS = (
-    HOME / ".mozilla" / "firefox",
-    HOME / "Library" / "Application Support" / "Firefox",
-)
 
 
 def default_profile(root):
@@ -46,10 +41,15 @@ def link(source, dest):
     dest.symlink_to(source)
 
 
-def main():
-    roots = [root for root in PROFILE_ROOTS if (root / "profiles.ini").exists()]
+def link_into_default_profile(browser, *, roots, source, names):
+    # A bucket may not ship them on this OS, like Zen's linux-only user.js.
+    names = [name for name in names if (source / name).exists()]
+    if not names:
+        return 0
+
+    roots = [root for root in roots if (root / "profiles.ini").exists()]
     if not roots:
-        print("No profiles.ini found, launch Firefox once first")
+        print(f"No profiles.ini found, launch {browser} once first")
         return 0
 
     profile = default_profile(roots[0])
@@ -57,9 +57,29 @@ def main():
         print(f"No default profile in {roots[0] / 'profiles.ini'}")
         return 1
 
-    link(SOURCE / "chrome", profile / "chrome")
-    link(SOURCE / "user.js", profile / "user.js")
+    for name in names:
+        link(source / name, profile / name)
     return 0
+
+
+def main():
+    firefox = link_into_default_profile(
+        "Firefox",
+        roots=(
+            HOME / ".mozilla" / "firefox",
+            HOME / "Library" / "Application Support" / "Firefox",
+        ),
+        source=HOME / ".config" / "firefox",
+        names=("chrome", "user.js"),
+    )
+    # On Linux Zen's root is ~/.config/zen itself; it ignores a user.js outside a profile.
+    zen = link_into_default_profile(
+        "Zen",
+        roots=(HOME / ".config" / "zen",),
+        source=HOME / ".config" / "zen",
+        names=("user.js",),
+    )
+    return firefox or zen
 
 
 if __name__ == "__main__":

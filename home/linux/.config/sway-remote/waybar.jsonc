@@ -1,0 +1,47 @@
+// Dock for the sway-remote session; $term and $keys are defined in its sway config.
+{
+    "position": "bottom",
+    "height": 44,
+    "margin-bottom": 6,
+    "margin-left": 8,
+    "margin-right": 8,
+    "modules-left": ["sway/workspaces"],
+    "modules-center": ["image#terminal", "image#chrome", "image#zen", "image#apps", "wlr/taskbar"],
+    "modules-right": ["image#keys", "clock"],
+
+    "image#terminal": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/com.mitchellh.ghostty.svg",
+        "size": 32,
+        "on-click": "swaymsg exec '$term'"
+    },
+    "image#chrome": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/google-chrome.svg",
+        "size": 32,
+        "on-click": "$HOME/.local/bin/bring chrome"
+    },
+    "image#zen": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/zen-browser.svg",
+        "size": 32,
+        "on-click": "$HOME/.local/bin/bring zen"
+    },
+    "image#apps": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/applications-all.svg",
+        "size": 32,
+        "on-click": "fuzzel"
+    },
+    "wlr/taskbar": {
+        "icon-size": 28,
+        "icon-theme": "Papirus-Dark",
+        "tooltip-format": "{title}",
+        "on-click": "activate",
+        "on-click-middle": "close"
+    },
+    "image#keys": {
+        "path": "/usr/share/icons/Papirus/64x64/apps/preferences-desktop-keyboard-shortcuts.svg",
+        "size": 24,
+        "on-click": "swaymsg exec '$keys'"
+    },
+    "clock": {
+        "format": "{:%a %d %b  %H:%M}"
+    }
+}

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Close every window in a sway session, like clicking its X, and wait for the apps to exit.
+set -eu
+
+# remote-desktop.service passes the socket from ExecStop, where SWAYSOCK is unset.
+sock=${1:-${SWAYSOCK:?usage: sway-quit-apps [SOCKET]}}
+
+# sway already gone: nothing left to close.
+pids=$(swaymsg -s "$sock" -t get_tree | jq '.. | .pid? // empty' | sort -u) || exit 0
+[ -n "$pids" ] || exit 0
+
+# A close request, not SIGTERM: Zen dies on SIGTERM without saving its session.
+swaymsg -s "$sock" '[all] kill' >/dev/null
+for _ in $(seq 50); do
+    alive=
+    for pid in $pids; do
+        kill -0 "$pid" 2>/dev/null && alive=1
+    done
+    [ -n "$alive" ] || exit 0
+    sleep 0.2
+done
+echo "sway-quit-apps: still running after 10s: $pids" >&2

@@ -9,3 +9,5 @@ Environment=XDG_SESSION_TYPE=wayland
 UnsetEnvironment=DISPLAY NIRI_SOCKET
 # Proprietary NVIDIA driver: sway exits without the flag.
 ExecStart=/usr/bin/sway --unsupported-gpu -c %h/.config/sway-remote/config
+# sway's exit takes the apps' display; Zen then dies without saving its session.
+ExecStop=%h/.local/bin/sway-quit-apps %t/sway-ipc.%U.${MAINPID}.sock

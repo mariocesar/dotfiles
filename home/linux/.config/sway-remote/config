@@ -1,24 +1,45 @@
 # Headless session for remote-desktop.service; never on the physical monitor.
 # niri's binds with Alt for Super, which macOS keeps for itself.
 set $mod Mod1
+# A single-instance ghostty would open the window in the niri session.
+# font-size 8 is sized for niri's scale 2; this output runs at scale 1.
+set $term ghostty --gtk-single-instance=false --font-size=12
+# Lists the binds below; picking one runs it. The dock calls both through swaymsg.
+set $keys sed -n 's/^bindsym //p' $HOME/.config/sway-remote/config | sed 's/[$]mod/Alt/g' | fuzzel --dmenu --prompt 'keys ' | cut -d' ' -f2- | xargs -r swaymsg
 
-output HEADLESS-1 resolution 1920x1080 scale 1
+# Window-sized on the Mac; TigerVNC resizes it when the window changes.
+output HEADLESS-1 resolution 1280x800 scale 1
+output * bg ~/Pictures/Wallpapers/goa-beaches-apple-aerial-3840x2160.png fill
 
 # wayvnc needs this session's WAYLAND_DISPLAY, so sway starts it.
 exec wayvnc
+exec waybar -c $HOME/.config/sway-remote/waybar.jsonc -s $HOME/.config/sway-remote/waybar.css
 
+font pango:monospace 10
+gaps inner 8
 default_border pixel 2
+default_floating_border pixel 2
 focus_follows_mouse no
+floating_modifier $mod normal
 
-# A single-instance ghostty would open the window in the niri session.
-bindsym $mod+Return exec ghostty --gtk-single-instance=false
+# niri's focus-ring grays.
+client.focused          #808080 #303030 #ffffff #808080 #808080
+client.focused_inactive #505050 #252525 #bbbbbb #505050 #505050
+client.unfocused        #505050 #1e1e1e #888888 #505050 #505050
+client.urgent           #cc4444 #cc4444 #ffffff #cc4444 #cc4444
+
+bindsym $mod+Return exec $term
 bindsym $mod+space exec fuzzel
+bindsym $mod+Shift+slash exec $keys
 bindsym $mod+q kill
 bindsym F11 fullscreen toggle
 bindsym $mod+Shift+t floating toggle
 bindsym $mod+w layout toggle tabbed split
-bindsym $mod+Shift+e exit
+# Through the unit, so its ExecStop quits the apps before sway.
+bindsym $mod+Shift+e exec systemctl --user --no-block stop remote-desktop
 
+bindsym $mod+Tab focus next
+bindsym $mod+Shift+Tab focus prev
 bindsym $mod+Left focus left
 bindsym $mod+Down focus down
 bindsym $mod+Up focus up
@@ -36,8 +57,3 @@ bindsym $mod+Shift+1 move container to workspace number 1
 bindsym $mod+Shift+2 move container to workspace number 2
 bindsym $mod+Shift+3 move container to workspace number 3
 bindsym $mod+Shift+4 move container to workspace number 4
-
-bar {
-    position top
-    status_command while date +'%Y-%m-%d %H:%M'; do sleep 30; done
-}

@@ -1,0 +1,59 @@
+* {
+    font-family: monospace;
+    font-size: 13px;
+}
+
+window#waybar {
+    background: transparent;
+    color: #dddddd;
+}
+
+.modules-left,
+.modules-center,
+.modules-right {
+    background: rgba(30, 30, 30, 0.85);
+    border: 1px solid #505050;
+    border-radius: 12px;
+    padding: 0 6px;
+}
+
+#workspaces button {
+    padding: 0 8px;
+    color: #dddddd;
+    border-radius: 8px;
+}
+
+#workspaces button.focused {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+#image,
+#taskbar button {
+    padding: 0 6px;
+    border-radius: 8px;
+}
+
+#image:hover,
+#taskbar button:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+#taskbar {
+    margin-left: 6px;
+    border-left: 1px solid #505050;
+    padding-left: 6px;
+}
+
+#taskbar button.active {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+#taskbar.empty {
+    border-left: none;
+    margin-left: 0;
+    padding-left: 0;
+}
+
+#clock {
+    padding: 0 8px;
+}
