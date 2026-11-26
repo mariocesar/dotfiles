@@ -1,45 +1,69 @@
 #!/bin/sh
-# Quit Chrome or Zen in the other desktop session (niri or remote-desktop) and reopen it in this one.
+# Quit an app in the other desktop session (niri or remote-desktop) and reopen it in this one.
 set -eu
 
-case ${1:?usage: bring chrome|zen} in
-    chrome) lock=$HOME/.config/google-chrome/SingletonLock; proc=chrome; cmd=google-chrome-stable ;;
-    zen) lock=$(ls -d "$HOME"/.config/zen/*/lock 2>/dev/null | head -n1); proc=zen-bin; cmd=zen-browser ;;
-    *) echo "bring: unknown browser: $1" >&2; exit 2 ;;
+name=${1:?usage: bring chrome|zen|files|code|spotify|chatgpt}
+# Chrome and Zen are found by their profile lock, which links to host-PID or ip:+PID,
+# so Playwright's own Chrome is left alone; the rest run one main process per user.
+lock=
+case $name in
+    chrome) lock=$HOME/.config/google-chrome/SingletonLock; proc=chrome; set -- google-chrome-stable ;;
+    zen) lock=$(ls -d "$HOME"/.config/zen/*/lock 2>/dev/null | head -n1); proc=zen-bin; set -- zen-browser ;;
+    files) proc=nautilus; set -- "$HOME/.local/bin/lightmode" nautilus --new-window ;;
+    code) proc=code; set -- code ;;
+    spotify) proc=spotify; set -- spotify-launcher ;;
+    chatgpt) proc=ChatGPT; set -- chatgpt ;;
+    *) echo "bring: unknown app: $name" >&2; exit 2 ;;
 esac
 
-# A profile runs in one process only; its lock links to host-PID (Chrome) or ip:+PID (Zen).
-pid=$(readlink "$lock" 2>/dev/null | sed 's/.*[-+]//') || pid=
+if [ -n "$lock" ]; then
+    pid=$(readlink "$lock" 2>/dev/null | sed 's/.*[-+]//') || pid=
+else
+    pid=$(pgrep -o -x "$proc") || pid=
+fi
 [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$proc" ] || pid=
 
-# Like clicking their X: Zen dies on SIGTERM without saving its session.
-# Fails when the other compositor has no window of $pid, so the browser is already here.
-close_windows_in_other_session() {
-    if [ -n "${SWAYSOCK:-}" ]; then
-        NIRI_SOCKET=$(ls "$XDG_RUNTIME_DIR"/niri.*.sock 2>/dev/null | head -n1)
-        export NIRI_SOCKET
-        [ -n "$NIRI_SOCKET" ] || return 1
-        ids=$(niri msg -j windows | jq ".[] | select(.pid == $pid) | .id")
-        [ -n "$ids" ] || return 1
-        for id in $ids; do
-            niri msg action close-window --id "$id"
-        done
+NIRI_SOCKET=${NIRI_SOCKET:-$(ls "$XDG_RUNTIME_DIR"/niri.*.sock 2>/dev/null | head -n1)}
+export NIRI_SOCKET
+sway_sock=${SWAYSOCK:-$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n1)}
+if [ -n "${SWAYSOCK:-}" ]; then here=sway other=niri; else here=niri other=sway; fi
+
+# The PIDs owning a window in that compositor; Chrome blanks its /proc environ, so ask them.
+window_pids() {
+    if [ "$1" = sway ]; then
+        swaymsg -s "$sway_sock" -t get_tree | jq '.. | .pid? // empty'
     else
-        sock=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n1)
-        [ -n "$sock" ] && swaymsg -s "$sock" "[pid=$pid] kill" >/dev/null 2>&1
+        niri msg -j windows | jq '.[].pid'
     fi
 }
 
-if [ -n "$pid" ] && close_windows_in_other_session; then
+close_windows_in_other_session() {
+    if [ "$other" = niri ]; then
+        for id in $(niri msg -j windows | jq ".[] | select(.pid == $pid) | .id"); do
+            niri msg action close-window --id "$id"
+        done
+    else
+        swaymsg -s "$sway_sock" "[pid=$pid] kill" >/dev/null
+    fi
+}
+
+if [ -n "$pid" ] && ! window_pids "$here" | grep -qx "$pid"; then
+    # Like clicking their X: Zen dies on SIGTERM without saving its session.
+    window_pids "$other" | grep -qx "$pid" && close_windows_in_other_session
+    # Zen saves within a second of its last window closing. Still running 2s without a
+    # window means nothing left to save, like Nautilus lingering or Spotify in its tray.
+    windowless=0
     for _ in $(seq 50); do
         kill -0 "$pid" 2>/dev/null || break
+        if window_pids "$other" | grep -qx "$pid"; then windowless=0; else windowless=$((windowless + 1)); fi
+        [ "$windowless" -ne 10 ] || kill -TERM "$pid"
         sleep 0.2
     done
     if kill -0 "$pid" 2>/dev/null; then
-        echo "bring: $1 did not quit, it may be asking something in the other session" >&2
+        echo "bring: $name did not quit, it may be asking something in the other session" >&2
         exit 1
     fi
 fi
 
-# setsid: closing the terminal that ran bring must not take the browser with it.
-setsid -f "$cmd" >/dev/null 2>&1
+# setsid: closing the terminal that ran bring must not take the app with it.
+setsid -f "$@" >/dev/null 2>&1

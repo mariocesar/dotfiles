@@ -25,11 +25,11 @@
         "size": 32,
         "on-click": "swaymsg exec '$term'"
     },
-    // Same commands as niri's Mod+E and the minecraft-launcher.desktop override.
+    // bring moves single-instance apps out of niri; Minecraft is the minecraft-launcher.desktop override.
     "image#files": {
         "path": "/usr/share/icons/Papirus/64x64/apps/system-file-manager.svg",
         "size": 32,
-        "on-click": "$HOME/.local/bin/lightmode nautilus --new-window"
+        "on-click": "$HOME/.local/bin/bring files"
     },
     "image#chrome": {
         "path": "/usr/share/icons/Papirus/64x64/apps/google-chrome.svg",
@@ -44,17 +44,17 @@
     "image#chatgpt": {
         "path": "/usr/share/pixmaps/chatgpt.png",
         "size": 32,
-        "on-click": "chatgpt"
+        "on-click": "$HOME/.local/bin/bring chatgpt"
     },
     "image#code": {
         "path": "/usr/share/icons/Papirus/64x64/apps/visual-studio-code.svg",
         "size": 32,
-        "on-click": "code"
+        "on-click": "$HOME/.local/bin/bring code"
     },
     "image#spotify": {
         "path": "/usr/share/icons/Papirus/64x64/apps/spotify.svg",
         "size": 32,
-        "on-click": "spotify-launcher"
+        "on-click": "$HOME/.local/bin/bring spotify"
     },
     "image#minecraft": {
         "path": "/usr/share/icons/Papirus/64x64/apps/minecraft.svg",

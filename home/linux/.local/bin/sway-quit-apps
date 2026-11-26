@@ -11,12 +11,21 @@ pids=$(swaymsg -s "$sock" -t get_tree | jq '.. | .pid? // empty' | sort -u) || e
 
 # A close request, not SIGTERM: Zen dies on SIGTERM without saving its session.
 swaymsg -s "$sock" '[all] kill' >/dev/null
-for _ in $(seq 50); do
+for i in $(seq 50); do
     alive=
     for pid in $pids; do
-        kill -0 "$pid" 2>/dev/null && alive=1
+        if kill -0 "$pid" 2>/dev/null; then alive="$alive $pid"; fi
     done
     [ -n "$alive" ] || exit 0
+    # Zen saves within a second of closing. Still running at 2s without a window means
+    # nothing left to save, like Nautilus lingering or ChatGPT staying in the background,
+    # which would otherwise outlive the session and catch the next launch in niri.
+    if [ "$i" -eq 10 ]; then
+        windows=$(swaymsg -s "$sock" -t get_tree | jq '.. | .pid? // empty')
+        for pid in $alive; do
+            echo "$windows" | grep -qx "$pid" || kill -TERM "$pid"
+        done
+    fi
     sleep 0.2
 done
-echo "sway-quit-apps: still running after 10s: $pids" >&2
+echo "sway-quit-apps: still running after 10s:$alive" >&2
