@@ -7,6 +7,8 @@ Environment=WLR_BACKENDS=headless
 Environment=XDG_CURRENT_DESKTOP=sway
 Environment=XDG_SESSION_TYPE=wayland
 UnsetEnvironment=DISPLAY NIRI_SOCKET
+# A killed wayvnc leaves both sockets: it can't bind the VNC one, and wayvncctl --wait gives up on the control one.
+ExecStartPre=/usr/bin/rm -f %t/wayvnc.sock %t/wayvncctl
 # Proprietary NVIDIA driver: sway exits without the flag.
 ExecStart=/usr/bin/sway --unsupported-gpu -c %h/.config/sway-remote/config
 # sway's exit takes the apps' display; Zen then dies without saving its session.

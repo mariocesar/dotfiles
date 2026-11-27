@@ -1,3 +1,3 @@
-address=127.0.0.1
-port=5900
+# No auth: the socket sits in the 0700 runtime dir, so only this user, through ssh, gets in.
+address=unix:/run/user/1000/wayvnc.sock
 enable_auth=false
