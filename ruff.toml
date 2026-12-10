@@ -2,7 +2,7 @@ exclude        = ["docs/*", "*/migrations/*", ".git/*"]
 line-length    = 100
 indent-width   = 4
 target-version = "py311"
-per-file-target-version = { "install.py" = "py310" }
+per-file-target-version = { "install.py" = "py310", "home/common/.claude/hooks/idle-reminder.py" = "py39" }
 
 [lint]
     select = [
