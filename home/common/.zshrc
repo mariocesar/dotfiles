@@ -43,7 +43,6 @@ source ~/.config/zsh/zshfzftab.zsh
 load_if_exists ~/.bun/_bun
 
 # Aliases and functions
-source ~/.config/zsh/worktree.zsh
 load_if_exists ~/.aliases
 
 # Per-machine
