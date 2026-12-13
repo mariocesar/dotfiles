@@ -3,7 +3,7 @@ name: audit
 description: Read-only health audit of this machine — Arch/CachyOS + niri on Linux, MacBook Pro on macOS — plus the Neovim and Claude Code setups on both — returning a ranked list of issues to work on. Detects the OS and runs the matching checks.
 argument-hint: "[window, e.g. -3d on Linux or 3d on macOS]"
 disable-model-invocation: true
-allowed-tools: Bash(uname:*), Bash(journalctl:*), Bash(systemctl:*), Bash(coredumpctl:*), Bash(systemd-analyze:*), Bash(jq:*), Bash(sensors:*), Bash(pacdiff -o), Bash(checkupdates), Bash(fwupdmgr get-updates:*), Bash(df:*), Bash(free:*), Bash(ss:*), Bash(/usr/bin/log:*), Bash(launchctl:*), Bash(last:*), Bash(nvram -p), Bash(pmset -g:*), Bash(system_profiler:*), Bash(softwareupdate --list), Bash(brew doctor), Bash(brew outdated), Bash(brew leaves), Bash(brew missing), Bash(brew cleanup -s --dry-run), Bash(pkgsync -n), Bash(sysupgrade -n), Bash(du:*), Bash(find:*), Bash(mdfind:*), Bash(mdutil -s:*), Bash(vm_stat), Bash(memory_pressure), Bash(sysctl:*), Bash(uptime), Bash(lsof:*), Bash(ps:*), Bash(ls:*), Bash(test:*), Bash(plutil -extract:*), Bash(pkgutil --pkgs:*), Bash(tmutil listlocalsnapshots:*), Bash(docker system df), Bash(spctl --status), Bash(osascript:*), Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate), Bash(nvim --version), Bash(nvim --headless:*), Bash(mktemp:*), Bash(git -C:*), Bash(grep:*), Bash(sort:*), Bash(wc:*), Bash(which -a claude), Bash(claude --version), Bash(claude mcp list), Bash(npm ls -g:*)
+allowed-tools: Bash(uname:*), Bash(journalctl:*), Bash(systemctl:*), Bash(coredumpctl:*), Bash(systemd-analyze:*), Bash(jq:*), Bash(sensors:*), Bash(pacdiff -o), Bash(checkupdates), Bash(fwupdmgr get-updates:*), Bash(df:*), Bash(free:*), Bash(ss:*), Bash(/usr/bin/log:*), Bash(launchctl:*), Bash(last:*), Bash(nvram -p), Bash(pmset -g:*), Bash(system_profiler:*), Bash(softwareupdate --list), Bash(brew doctor), Bash(brew outdated), Bash(brew leaves), Bash(brew missing), Bash(brew cleanup -s --dry-run), Bash(pkgsync -n), Bash(sysupgrade -n), Bash(du:*), Bash(find:*), Bash(mdfind:*), Bash(mdutil -s:*), Bash(vm_stat), Bash(memory_pressure), Bash(sysctl:*), Bash(uptime), Bash(lsof:*), Bash(ps:*), Bash(ls:*), Bash(test:*), Bash(plutil -extract:*), Bash(pkgutil --pkgs:*), Bash(tmutil listlocalsnapshots:*), Bash(docker system df), Bash(docker ps:*), Bash(quickshell --private-check-compat), Bash(spctl --status), Bash(osascript:*), Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate), Bash(nvim --version), Bash(nvim --headless:*), Bash(mktemp:*), Bash(git -C:*), Bash(grep:*), Bash(sort:*), Bash(wc:*), Bash(which -a claude), Bash(claude --version), Bash(claude mcp list), Bash(npm ls -g:*)
 ---
 
 # /audit
@@ -38,8 +38,8 @@ Audit window: `$ARGUMENTS`, or `-7d` if empty. Call it `SINCE` below.
 - Unclean shutdowns: for each boot in the window, `journalctl -b <idx> -n 15 -o
   short-monotonic`. A clean one ends `Reached target System Reboot`/`System
   Power Off` … `Journal stopped`; anything else is a crash or power loss.
-- `journalctl -k -p 3 --since SINCE`: filesystem, NVMe, MCE and GPU errors go
-  straight to tier 1.
+- `journalctl _TRANSPORT=kernel -p 3 --since SINCE` (not `-k`, which implies
+  `-b`): filesystem, NVMe, MCE and GPU errors go straight to tier 1.
 - Pending reboot: `uname -r` vs `pacman -Q linux-cachyos`, and `head -1
   /proc/driver/nvidia/version` vs `pacman -Q nvidia-utils`. A mismatch is a
   reboot owed; `NVRM: API mismatch` in the journal is the same thing seen from
@@ -68,8 +68,8 @@ journalctl --user -p 5..6 --since SINCE -o json --no-pager -q \
   | jq -r '[.size, .eventLastSeen, .template[0:180]] | @tsv'
 ```
 
-For each template worth ranking, drill in before naming a cause: `journalctl -b
--g '<distinctive text>' -n 20`, and check whether `eventLastSeen` (epoch ms) is
+For each template worth ranking, drill in before naming a cause: `journalctl
+--since SINCE -g '<distinctive text>' -n 20`, and check whether `eventLastSeen` (epoch ms) is
 recent (still happening) or stale.
 
 ### 3. System state
@@ -78,13 +78,16 @@ recent (still happening) or stale.
 - Timers: `systemctl list-timers --all`; `systemctl --user list-timers --all`.
   Look for `n/a` last runs.
 - Packages: `pacdiff -o`; `checkupdates`; `grep -iE 'warning|error'
-  /var/log/pacman.log | tail -40`; `pacman -Qdtq`
+  /var/log/pacman.log | tail -40`; `pacman -Qdtq`; `quickshell
+  --private-check-compat` (exit 1: built against an older Qt, so rebuild
+  `quickshell-git`)
 - Firmware: `fwupdmgr get-updates`
 - Hardware: `sensors`; `cat /proc/pressure/{cpu,memory,io}`; `df -h / /home
   /boot`; `free -h`; `journalctl --disk-usage`
 - Exposure: `systemctl is-active ufw`; `ss -tulpn` for listeners not bound to
-  loopback
-- Cruft: `find /var/log -maxdepth 1 -mtime +90`
+  loopback; `docker ps --format '{{.Names}} {{.Ports}}' | grep 0.0.0.0`, since
+  Docker-published ports bypass UFW
+- Cruft: `find /var/log -maxdepth 1 -type f -mtime +90`
 
 ### 4. Rank
 
@@ -327,8 +330,8 @@ by `home/common/.claude/hooks.json` and merged in by
   still lists its name and instructions in every session's context. `! Needs
   authentication` on a server never used is tier 4. `✔ Connected` can be stale
   for expired auth, so don't count it as proof.
-- Status line runs on every redraw: time `statusLine.command` with `echo '{}' |
-  time sh -c '<cmd>'`; over 100 ms is a finding. Don't run hooks to time them
+- Status line runs on every redraw: time `statusLine.command` with `time (echo
+  '{}' | sh -c '<cmd>')`; over 100 ms is a finding. Don't run hooks to time them
   (`notify.sh` pops a notification); read the scripts, and flag one on
   `PreToolUse`/`PostToolUse` that does network or heavy work, since it runs on
   every tool call.
