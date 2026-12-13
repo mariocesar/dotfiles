@@ -1,0 +1,125 @@
+#!/bin/sh
+# Open a branch as one big uncommitted change in a throwaway worktree, and print its path.
+#   git peek [<branch> [<base>]]   base defaults to origin/HEAD; with no args, update the open review
+#   git peek --list                list the open reviews of the repos under ~/Projects
+#   git peek --done                remove the worktree
+set -eu
+
+usage() {
+    echo "usage: git peek [<branch> [<base>]] | --list | --done" >&2
+    exit 2
+}
+
+die() {
+    echo "git peek: $*" >&2
+    exit 1
+}
+
+case ${1:-} in
+    --list | --done) [ $# -eq 1 ] || usage ;;
+    -*) usage ;;
+    *) [ $# -le 2 ] || usage ;;
+esac
+
+# the worktree's lock reason is its tag: "git peek <branch> <base>"
+if [ "${1:-}" = --list ]; then
+    for lock in "$HOME"/Projects/*/.git/worktrees/*/locked "$HOME"/Projects/*/*/.git/worktrees/*/locked; do
+        # a glob that matches nothing stays literal
+        [ -f "$lock" ] && read -r reason <"$lock" || continue
+        case $reason in "git peek "*) ;; *) continue ;; esac
+        read -r wt <"${lock%/locked}/gitdir" && [ -e "$wt" ] || continue
+        rest=${reason#git peek }
+        echo "${wt%/.git}  ${rest%% *} against ${rest#* }"
+    done
+    exit
+fi
+
+git rev-parse --git-dir >/dev/null
+
+# first entry is the main worktree, so this also works from inside the review copy
+main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+dir=$main-review
+
+lock=$(git worktree list --porcelain | d="worktree $dir" awk '
+    $0 == ENVIRON["d"] { found = 1; next }
+    found && /^locked/ { reason = $0 }
+    found && /^$/ { exit }
+    END { if (found) print (reason == "" ? "unlocked" : reason) }')
+was_branch= was_base=
+case $lock in
+    "") ;;
+    "locked git peek "*)
+        rest=${lock#locked git peek }
+        was_branch=${rest%% *}
+        was_base=${rest#* }
+        ;;
+    *) die "$dir was not made by git peek, leaving it alone" ;;
+esac
+
+if [ "${1:-}" = --done ]; then
+    [ -n "$was_branch" ] || die "no review open"
+    git -C "$main" worktree remove --force --force "$dir"
+    exit
+fi
+
+if [ $# -eq 0 ] && [ -n "$was_branch" ]; then
+    branch=$was_branch base=$was_base
+else
+    branch=${1:-$(git -C "$main" branch --show-current)}
+    base=${2:-}
+    [ -n "$branch" ] || die "no branch given and HEAD is detached"
+fi
+
+git fetch --quiet origin || echo "git peek: fetch failed, using local refs" >&2
+
+if [ -z "$base" ]; then
+    base=$(git rev-parse --abbrev-ref --verify --quiet origin/HEAD) ||
+        die "origin/HEAD is not set; run: git remote set-head origin --auto"
+fi
+tip=$(git rev-parse --verify --quiet "$branch^{commit}") || die "unknown branch: $branch"
+git rev-parse --verify --quiet "$base^{commit}" >/dev/null || die "unknown base: $base"
+mb=$(git merge-base "$base" "$tip") || die "$branch and $base share no history"
+
+if [ -n "$was_branch" ] && [ ! -e "$dir/.git" ]; then
+    # its folder was deleted by hand, so there are no marks to keep
+    git -C "$main" worktree remove --force --force "$dir"
+    was_branch=
+fi
+
+# stdout carries only the path: checkout hooks print to stderr
+reviewed=
+if [ -n "$was_branch" ]; then
+    cd "$dir"
+    if [ "$branch $base" = "$was_branch $was_base" ]; then
+        gitdir=$(git rev-parse --absolute-git-dir)
+        reviewed=$(git -c core.quotePath=false diff --cached --name-only)
+        git diff --cached --binary --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ >"$gitdir/peek.patch"
+    else
+        git worktree unlock "$dir"
+        git worktree lock --reason "git peek $branch $base" "$dir"
+    fi
+    git checkout --quiet --force --detach "$tip" >&2
+    git clean --quiet -fd
+else
+    git worktree add --quiet --detach --lock --reason "git peek $branch $base" "$dir" "$tip" >&2
+    cd "$dir"
+fi
+
+# plain reset, not --soft: changes start unstaged, so staging a file can mean "reviewed"
+git reset --quiet "$mb"
+
+# carry each mark over; one the base changed underneath can't apply and is dropped
+if [ -n "$reviewed" ] && ! git apply --cached --whitespace=nowarn "$gitdir/peek.patch" 2>/dev/null; then
+    echo "$reviewed" | while IFS= read -r path; do
+        git apply --cached --whitespace=nowarn --include="$path" "$gitdir/peek.patch" 2>/dev/null ||
+            echo "git peek: $path changed on the base, back to unreviewed" >&2
+    done
+fi
+
+# new files get a diff instead of showing as untracked; deletions stay unstaged
+git add -N --ignore-removal .
+
+left=$(git diff --name-only | wc -l)
+marked=$(git diff --cached --name-only | wc -l)
+echo "git peek: $branch against $base, $((left)) files to read, $((marked)) reviewed" >&2
+echo "$dir"
