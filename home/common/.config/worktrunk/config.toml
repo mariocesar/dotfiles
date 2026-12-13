@@ -1,0 +1,3 @@
+# Worktrees sit beside the main checkout as <repo>-<branch>, the branch in kebab-case:
+#   ~/Projects/app + feat/Login_v2 -> ~/Projects/app-feat-login-v2
+worktree-path = "../{{ repo }}-{{ branch | sanitize | lower | replace('_', '-') | replace('.', '-') }}"

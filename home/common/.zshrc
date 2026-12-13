@@ -61,3 +61,5 @@ command_exists mise && eval "$(mise activate zsh)"
 command_exists starship && eval "$(starship init zsh)"
 command_exists notes && eval "$(notes zsh)"
 command_exists atuin && eval "$(atuin init zsh --disable-up-arrow)"
+
+if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
