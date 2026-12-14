@@ -1,0 +1,31 @@
+#!/bin/sh
+# Print the qalc tricks worth remembering: money, dates, units, bases and variables.
+set -eu
+
+cat <<'EOF'
+qalc · "to …" alone converts the last result · ans · Tab completes · ↑ history
+
+MONEY
+  100 USD to BOB                      daily rates; exrates refreshes them
+  15% * 240                           36
+  80 - 20%                            64
+  30/120 to %                         25%
+
+DATES · TIME
+  today + 90 days                     the date
+  days(today, 2027-01-01)             days until then
+  now to UTC+9                        your time, elsewhere
+  10:30 + 2:45 to time                13:15
+  timestamp(now)                      Unix time; stamptodate(1800000000) back
+
+UNITS
+  5 ft to cm · 60 mph to km/h · 100 °F to °C
+  2 TB / (100 MB/s) to h              how long a copy takes
+  4.7 GB / (100 Mbit/s) to min        how long a download takes
+
+BASES
+  255 to hex · 0xFF to bin · 0b1010 + 0x0F
+
+  r := 6.96   then   100 r            variables · info <name> · help
+
+EOF

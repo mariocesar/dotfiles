@@ -1,0 +1,11 @@
+#!/bin/sh
+# Type a question for Claude in a prompt box, then continue the conversation in a floating terminal.
+set -eu
+
+question=$(fuzzel --dmenu --prompt-only='ask: ' --width=80) || exit 0
+[ -n "$question" ] || exit 0
+
+# A process of its own: a single-instance ghostty would ignore this -e.
+exec ghostty --class=com.mitchellh.ghostty.ask --gtk-single-instance=false \
+    --window-width=100 --window-height=34 \
+    -e "$HOME/.local/bin/ask" -i "$question"

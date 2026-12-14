@@ -9,6 +9,12 @@ read_stdin() {
   cat
 }
 
+interactive=
+if [[ ${1-} == -i ]]; then
+  interactive=1
+  shift
+fi
+
 # stdin is only read on request (-) or with no question: `ask <words>` must never stall on it
 context=
 if [[ ${1-} == - ]]; then
@@ -24,7 +30,7 @@ if [[ -z $question ]]; then
 fi
 
 if [[ -z ${question//[[:space:]]/} ]]; then
-  echo "usage: ask <question>   |   ask   |   cmd | ask - <question>" >&2
+  echo "usage: ask [-i] <question>   |   ask   |   cmd | ask - <question>" >&2
   exit 2
 fi
 
@@ -75,6 +81,15 @@ Use it only when it changes the answer; ignore it otherwise.
 Prefer this OS's package manager and tooling in command answers.
 
 $environment"
+
+if [[ -n $interactive ]]; then
+  exec claude \
+    --model haiku \
+    --effort low \
+    --tools "WebSearch,WebFetch" \
+    --system-prompt "$system_prompt" \
+    "$question"
+fi
 
 # stdin was consumed above; left open, claude -p waits 3s on it
 claude -p \

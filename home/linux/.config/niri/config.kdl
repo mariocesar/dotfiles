@@ -207,6 +207,8 @@ window-rule {
     match app-id=r#"^org\.gnome\.gitlab\.somas\.Apostrophe$"#
     match app-id=r#"^com\.mitchellh\.ghostty\.floating$"#
     match app-id=r#"^com\.mitchellh\.ghostty\.btop$"#
+    match app-id=r#"^com\.mitchellh\.ghostty\.calc$"#
+    match app-id=r#"^com\.mitchellh\.ghostty\.ask$"#
     match app-id=r#"^org\.kde\.dolphin$"#
     match app-id=r#"^xdg-desktop-portal$"#
     match app-id=r#"^1password$"#
@@ -267,6 +269,10 @@ binds {
     Mod+Shift+Return hotkey-overlay-title="Open Floating Terminal" { spawn "ghostty" "--class=com.mitchellh.ghostty.floating" "--quit-after-last-window-closed=false"; }
     Mod+B hotkey-overlay-title="Open Browser" { spawn "browser"; }
     Mod+E hotkey-overlay-title="Open Files" { spawn "sh" "-c" "exec $HOME/.local/bin/lightmode nautilus --new-window"; }
+    XF86Mail repeat=false hotkey-overlay-title="Bring Slack" { spawn "sh" "-c" "exec $HOME/.local/bin/niri-summon slack"; }
+    // A process of its own: a single-instance ghostty would ignore this -e.
+    XF86Calculator hotkey-overlay-title="Calculator" { spawn "ghostty" "--class=com.mitchellh.ghostty.calc" "--gtk-single-instance=false" "--window-width=84" "--window-height=40" "-e" "sh" "-c" "$HOME/.local/bin/qalc-cheatsheet; exec qalc"; }
+    XF86Search hotkey-overlay-title="Ask Claude" { spawn "sh" "-c" "exec $HOME/.local/bin/ask-dialog"; }
 
     Mod+Space hotkey-overlay-title="Application Launcher" {
         spawn "dms" "ipc" "call" "spotlight" "toggle";

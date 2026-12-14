@@ -1,0 +1,20 @@
+#!/bin/sh
+# Bring an app's window to the current workspace and focus it, starting the app if it has none.
+#
+#   niri-summon <app-id>
+set -eu
+
+[ $# -eq 1 ] || { echo "usage: niri-summon <app-id>" >&2; exit 2; }
+
+# Tiled first: an app's floating windows are its popups (see niri-float-popups).
+id=$(niri msg --json windows |
+    jq -r --arg app "$1" '[.[] | select(.app_id == $app)] | sort_by(.is_floating) | first | .id // empty')
+
+if [ -z "$id" ]; then
+    # A Wayland app-id names the app's .desktop file.
+    exec gtk-launch "$1"
+fi
+
+workspace=$(niri msg --json workspaces | jq -r '.[] | select(.is_focused) | .idx')
+niri msg action move-window-to-workspace --window-id "$id" --focus false "$workspace"
+niri msg action focus-window --id "$id"
