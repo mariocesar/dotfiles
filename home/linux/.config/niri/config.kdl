@@ -303,6 +303,11 @@ binds {
     XF86AudioMicMute allow-when-locked=true {
         spawn "dms" "ipc" "call" "audio" "micmute";
     }
+    XF86AudioStop allow-when-locked=true { spawn "playerctl" "--player=spotify" "stop"; }
+    XF86AudioPrev allow-when-locked=true { spawn "playerctl" "--player=spotify" "previous"; }
+    XF86AudioPlay allow-when-locked=true { spawn "playerctl" "--player=spotify" "play-pause"; }
+    XF86AudioNext allow-when-locked=true { spawn "playerctl" "--player=spotify" "next"; }
+    XF86Tools hotkey-overlay-title="Open Spotify" { spawn "spotify-launcher"; }
     Mod+Shift+A hotkey-overlay-title="AirPods: Music/Call" {
         spawn "sh" "-c" "exec $HOME/.local/bin/airpods toggle";
     }
