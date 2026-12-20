@@ -27,7 +27,7 @@ import subprocess
 import threading
 import time
 
-from rich.console import RenderableType
+from rich.console import Group, RenderableType
 from rich.markdown import Markdown
 from rich.padding import Padding
 from rich.style import Style
@@ -852,6 +852,10 @@ WIDTH_FILE = Path.home() / ".local/state/cctop/list-width"
 class Grip(Widget):
     """Drag handle that sets the session list's width."""
 
+    def render(self) -> str:
+        # a bare Widget draws its own class name
+        return ""
+
     def on_mouse_down(self) -> None:
         self.capture_mouse()
 
@@ -1270,37 +1274,51 @@ RATE_LIMITS = {
 _totals: dict[Path, Totals] = {}
 
 
-def bar(pct: float, width: int = 12) -> Text:
-    filled = round(width * min(max(pct, 0), 100) / 100)
-    style = "green" if pct < 50 else "yellow" if pct < 80 else "red"  # noqa: PLR2004
-    return Text.assemble(("█" * filled, style), ("░" * (width - filled), "dim"))
+def grid(rows: list[tuple[str, Text]], width: int) -> Table:
+    """A dim label column and a value column that wraps under itself."""
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style="dim", width=width)
+    table.add_column(overflow="fold", ratio=1)
+    for label, value in rows:
+        table.add_row(label, value)
+    return table
 
 
 class Usage(Static):
     """Plan limits, as the freshest status line reported them, and the selected session's use."""
 
-    def update_for(self, session: Item | None, live: list[Item]) -> None:  # noqa: C901, PLR0915
+    def bar(self, pct: float, width: int = 10) -> Text:
+        theme = self.app.theme_variables
+        level = "success" if pct < 50 else "warning" if pct < 80 else "error"  # noqa: PLR2004
+        filled = round(width * min(max(pct, 0), 100) / 100)
+        return Text.assemble(
+            ("━" * filled, theme[level]),
+            ("━" * (width - filled), theme["panel-lighten-2"]),
+            (f" {pct:.0f}%", "bold"),
+        )
+
+    def update_for(self, session: Item | None, live: list[Item]) -> None:
         if not self.display:
             return
         now = time.time()
         # statusline-command.sh keeps the last input each session's status line got
         files = sorted(RUNTIME.glob("claude-status-*.json"), key=lambda p: mtime(p) or 0)
-        text = Text("plan", "bold")
         reports = ((p, r) for p in reversed(files) if (r := read_json(p)).get("rate_limits"))
-        plan = next(reports, None)
-        if plan:
-            text.append(f"  as of {age(mtime(plan[0]) or 0)} ago\n", "dim")
+        rows: list[tuple[str, Text]] = []
+        header = Text("plan", "bold")
+        if plan := next(reports, None):
+            header.append(f"  as of {age(mtime(plan[0]) or 0)} ago", "dim")
             for key, limit in plan[1]["rate_limits"].items():
                 if not isinstance(limit, dict) or (pct := limit.get("used_percentage")) is None:
                     continue
-                text.append(f" {RATE_LIMITS.get(key, key.replace('_', ' ')):<12}")
-                text.append_text(bar(pct))
-                text.append(f" {pct:>3.0f}%")
-                if resets := limit.get("resets_at"):
-                    text.append(f"  resets in {span(resets - now)}", "dim")
-                text.append("\n")
+                resets = limit.get("resets_at")
+                if resets and resets <= now:
+                    continue  # Claude Code drops a window once it resets; this file may be older
+                tail = (f" · resets in {span(resets - now)}", "dim") if resets else ""
+                label = RATE_LIMITS.get(key, key.replace("_", " "))
+                rows.append((label, Text.assemble(self.bar(pct), tail)))
         else:
-            text.append("\n no status line has reported it yet\n", "dim")
+            header.append("  no status line has reported it yet", "dim")
         costs = [
             c
             for i in live
@@ -1309,55 +1327,62 @@ class Usage(Static):
         ]
         if costs:
             spent = sum(c.get("total_cost_usd") or 0 for c in costs)
-            text.append(f" {'live':<12}{len(live)} sessions, ${spent:.2f} spent by ")
-            text.append(f"{len(costs)} that reported it\n" if len(costs) < len(live) else "them\n")
+            partial = (f" ({len(costs)} reported)", "dim") if len(costs) < len(live) else ""
+            value = Text.assemble(f"{len(live)} sessions · ", (f"${spent:.2f}", "bold"), partial)
+            rows.append(("live", value))
+        own = self.session_rows(session, now) if session else []
+        # one label width for both sections keeps their values aligned
+        width = max(len(label) for label, _ in rows + own) if rows or own else 0
+        parts: list[RenderableType] = [header, grid(rows, width)]
+        if session is not None:
+            title = Text(session.info.get("title", ""), "bold", no_wrap=True, overflow="ellipsis")
+            parts += ["", title, grid(own, width)]
+        self.update(Group(*parts))
 
-        if session is None:
-            self.update(text)
-            return
-        info = session.info
-        text.append(f"\n{clip(info.get('title', ''), 50)}\n", "bold")
+    def session_rows(self, session: Item, now: float) -> list[tuple[str, Text]]:
+        info, theme = session.info, self.app.theme_variables
         if host := info.get("host"):
-            text.append(f" runs on {host}: its use stays there\n", "dim")
-            self.update(text)
-            return
+            return [("", Text(f"runs on {host}: its use stays there", "dim"))]
         s = read_json(RUNTIME / f"claude-status-{info['sid']}.json")
         model = (s.get("model") or {}).get("display_name")
         model = model or str(info.get("model", "")).removeprefix("claude-")
         effort = (s.get("effort") or {}).get("level")
-        text.append(f" {'model':<12}{model}" + (f", {effort} effort\n" if effort else "\n"))
+        rows = [("model", Text.assemble(model, (f" · {effort} effort", "dim") if effort else ""))]
         ctx = s.get("context_window") or {}
         current = ctx.get("current_usage") or {}
         keys = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-        tokens = sum(current.get(k) or 0 for k in keys) or info.get("context", 0)
-        text.append(f" {'context':<12}")
+        tokens = kilo(sum(current.get(k) or 0 for k in keys) or info.get("context", 0))
         if (pct := ctx.get("used_percentage")) is not None:
-            text.append_text(bar(pct))
-            text.append(f" {pct:>3.0f}%  ")
-        text.append(f"{kilo(tokens)} tokens\n")
+            rows.append(("context", Text.assemble(self.bar(pct), (f" · {tokens} tokens", "dim"))))
+        else:
+            rows.append(("context", Text(f"{tokens} tokens")))
         if cache := s.get("prompt_cache"):
             left = (cache.get("expires_at") or 0) - now
+            warm = (f"warm {span(left)}", theme["success"])
+            state = warm if left > 0 else ("cold", theme["warning"])
             hits = cache.get("hit_ratio") or 0
             rebuild = kilo(cache.get("recache_tokens_if_cold") or 0)
-            text.append(f" {'cache':<12}")
-            text.append(*((f"warm {span(left)}", "green") if left > 0 else ("cold", "yellow")))
-            text.append(f", {hits:.0%} hits, a cold start re-reads {rebuild}\n")
+            tail = f" · {hits:.0%} hits · a cold start re-reads {rebuild}"
+            rows.append(("cache", Text.assemble(state, (tail, "dim"))))
         if cost := s.get("cost"):
-            spent = cost.get("total_cost_usd") or 0
-            took = (cost.get("total_duration_ms") or 0) / 1000
-            api = (cost.get("total_api_duration_ms") or 0) / 1000
-            added = cost.get("total_lines_added") or 0
-            removed = cost.get("total_lines_removed") or 0
-            text.append(f" {'cost':<12}${spent:.2f} in {span(took)}")
-            text.append(f", {span(api)} waiting on the API, +{added} -{removed} lines\n")
+            took = span((cost.get("total_duration_ms") or 0) / 1000)
+            api = span((cost.get("total_api_duration_ms") or 0) / 1000)
+            value = Text.assemble(
+                (f"${cost.get('total_cost_usd') or 0:.2f}", "bold"),
+                (f" · {took}, {api} on the API · ", "dim"),
+                (f"+{cost.get('total_lines_added') or 0}", theme["success"]),
+                " ",
+                (f"-{cost.get('total_lines_removed') or 0}", theme["error"]),
+            )
+            rows.append(("cost", value))
         t = _totals.setdefault(session.path, Totals(session.path))
         t.read()
-        fresh, written, cached, out = (sum(u[n] for u in t.usage.values()) for n in range(4))
-        text.append(f" {'tokens':<12}{kilo(cached)} read from cache, {kilo(written)} written,")
-        text.append(f" {kilo(fresh)} uncached, {kilo(out)} out\n")
-        text.append(f" {'activity':<12}{t.prompts} prompts, {len(t.usage)} requests,")
-        text.append(f" {len(t.tools)} tool calls")
-        self.update(text)
+        fresh, written, cached, out = (kilo(sum(u[n] for u in t.usage.values())) for n in range(4))
+        tail = f" · {cached} cached, {written} written, {fresh} fresh in"
+        rows.append(("tokens", Text.assemble((f"{out} out", "bold"), (tail, "dim"))))
+        activity = f"{t.prompts} prompts · {len(t.usage)} requests · {len(t.tools)} tool calls"
+        rows.append(("activity", Text(activity, "dim")))
+        return rows
 
 
 class Main(Screen):
@@ -1384,6 +1409,7 @@ class Cctop(App):
     Usage {
         display: none;
         height: auto;
+        background: $surface;
         border: round $panel-lighten-2;
         border-title-color: $text-muted;
         padding: 0 1;
@@ -1393,6 +1419,12 @@ class Cctop(App):
         border: round $panel-lighten-2;
         border-title-color: $text-muted;
         padding: 0 1;
+        overflow-x: hidden;
+    }
+    SessionTree, Feed {
+        scrollbar-background: $surface;
+        scrollbar-background-hover: $surface;
+        scrollbar-background-active: $surface;
     }
     SessionTree:focus { border: round $accent; }
     #viewer { width: 1fr; }
