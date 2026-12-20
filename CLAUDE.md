@@ -124,10 +124,14 @@ statement in prose.
 
 ## Conventions
 
+- The repo is public: personal data, account IDs and client names go in
+  `~/.notes`, never here.
 - Repo path == home path, under whichever `home/` bucket applies. New tool
   config goes where it'd live under `$HOME`.
 - Scripts in `home/*/.local/bin/` follow `docs/scripts.md`: names, the line-2
   sentence, shebang, behavior. Read it before writing or editing one.
+- Shell helper functions read as English (`command_exists`, `load_if_exists`)
+  in `.zshrc` and `~/.config/zsh/*.zsh` too, not only in scripts.
 - Python anywhere in the repo, `install.py` and the hooks included, follows
   `docs/python.md`: stdlib first, ruff, code shape. Read it before writing or
   editing any.
