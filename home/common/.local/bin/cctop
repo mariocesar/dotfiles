@@ -356,15 +356,23 @@ def scan_recent(live: set[str]) -> list[Item]:
     return items
 
 
-def scan(*, show_all: bool, query: str) -> list[Item]:
+# the live view puts what needs you first, longest waiting on top
+URGENCY = {"waiting": 0, "idle": 1, "busy": 2}
+
+
+def scan(*, show_all: bool, query: str, live_only: bool) -> list[Item]:
     live = scan_live(show_all=show_all)
-    recent = scan_recent({i.info["sid"] for i in live})
+    sections = [("live", "live", "bold green", live)]
+    if live_only:
+        live.sort(key=lambda i: (URGENCY.get(i.info["status"], 3), i.info["since"]))
+        for item in live:
+            item.children = []
+    else:
+        recent = scan_recent({i.info["sid"] for i in live})
+        sections.append(("recent", "recent", "bold", recent))
     terms = query.casefold().split()
     groups = []
-    for key, name, style, sessions in (
-        ("live", "live", "bold green", live),
-        ("recent", "recent", "bold", recent),
-    ):
+    for key, name, style, sessions in sections:
         shown = [s for s in sessions if all(t in search_text(s) for t in terms)]
         count = f"{len(shown)}" if not terms else f"{len(shown)}/{len(sessions)}"
         label = row((name.upper(), style), (f"  {count}", "dim"))
@@ -986,6 +994,8 @@ class Cctop(App):
     CSS = """
     #main { height: 1fr; }
     #left { width: 66; max-width: 50%; }
+    #main.live #left { width: 1fr; max-width: 100%; }
+    #main.live Grip, #main.live #viewer { display: none; }
     Grip { width: 1; height: 100%; pointer: ew-resize; }
     Grip:hover { background: $accent; }
     #filter { display: none; border: round $accent; height: 3; }
@@ -1028,9 +1038,10 @@ class Cctop(App):
         Binding("ctrl+u", "page('up')", "Page", show=False),
     ]
 
-    def __init__(self, *, show_all: bool) -> None:
+    def __init__(self, *, show_all: bool, live_only: bool) -> None:
         super().__init__()
         self.show_all = show_all
+        self.live_only = live_only
         self.query_text = ""
         self._pending: Timer | None = None
         self._offered: tuple[str, ...] = ()
@@ -1040,7 +1051,7 @@ class Cctop(App):
     def get_default_screen(self) -> Screen:
         return Main(id="_default")
 
-    def suggests(self, action: str) -> bool:
+    def suggests(self, action: str) -> bool:  # noqa: PLR0911
         viewer, session = self.viewer, self.cursor_session()
         shown = viewer.item
         warm = viewer.cache_left() if session and shown and session.key == shown.key else None
@@ -1055,6 +1066,8 @@ class Cctop(App):
                 return viewer.transcript is not None
             case "fullscreen":
                 return viewer.item is not None
+            case "all":
+                return not self.live_only
         return True
 
     def refresh_footer(self) -> None:
@@ -1104,7 +1117,7 @@ class Cctop(App):
 
     def compose(self) -> ComposeResult:
         yield Header(icon="◆")
-        with Horizontal(id="main"):
+        with Horizontal(id="main", classes="live" if self.live_only else ""):
             with Vertical(id="left"):
                 yield Input(id="filter", placeholder="filter by title, prompt or path")
                 tree: SessionTree = SessionTree("sessions")
@@ -1135,11 +1148,11 @@ class Cctop(App):
 
     def on_resize(self, event: Resize) -> None:
         # self.size catches up only after this event
-        if self.list_width:
+        if self.list_width and not self.live_only:
             self.fit_list(self.list_width, event.size.width)
 
     def on_mount(self) -> None:
-        if self.list_width:
+        if self.list_width and not self.live_only:
             self.fit_list(self.list_width, self.size.width)
         self.refresh_tree()
         self.sessions.focus()
@@ -1152,7 +1165,7 @@ class Cctop(App):
         self.set_interval(0.5, self.viewer.poll)
 
     def refresh_tree(self) -> None:
-        groups = scan(show_all=self.show_all, query=self.query_text)
+        groups = scan(show_all=self.show_all, query=self.query_text, live_only=self.live_only)
         self.sync(self.sessions.root, groups)
         flat = list(walk(groups))
         running = sum(i.info.get("state") == "running" for i in flat)
@@ -1177,6 +1190,11 @@ class Cctop(App):
                     node.set_label(label)
 
     def sync(self, parent: TreeNode[Item], items: list[Item]) -> None:
+        cursor = self.sessions.cursor_node
+        # the live view reorders by urgency; its rows have no children to lose
+        order = [n.data.key for n in parent.children if n.data]
+        if self.live_only and parent.data and order != [i.key for i in items]:
+            parent.remove_children()
         existing = {n.data.key: n for n in parent.children if n.data}
         for item in items:
             node = existing.pop(item.key, None)
@@ -1185,6 +1203,8 @@ class Cctop(App):
                     node = parent.add(item.label, item, expand=item.expand)
                 else:
                     node = parent.add_leaf(item.label, item)
+                if self.live_only and cursor and cursor.data and cursor.data.key == item.key:
+                    self.call_after_refresh(self.sessions.move_cursor, node)
             else:
                 node.data = item
                 node.set_label(item.label)
@@ -1197,6 +1217,8 @@ class Cctop(App):
         viewer = self.viewer
         current = viewer.item
         if item is None or item.kind == "group" or (current and current.key == item.key):
+            return
+        if self.live_only:
             return
         if self._pending:
             self._pending.stop()
@@ -1213,7 +1235,10 @@ class Cctop(App):
 
     def on_tree_node_selected(self, event: Tree.NodeSelected[Item]) -> None:
         event.stop()
-        self.show(event.node.data, 0)
+        if self.live_only:
+            self.action_terminal()
+        else:
+            self.show(event.node.data, 0)
 
     def action_fullscreen(self) -> None:
         if self.screen.maximized:
@@ -1334,8 +1359,13 @@ def main() -> None:
     parser.add_argument(
         "-a", "--all", action="store_true", help="also list finished workflows and idle subagents"
     )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="only live sessions, blocked first, then waiting for you, then working",
+    )
     args = parser.parse_args()
-    resume = Cctop(show_all=args.all).run()
+    resume = Cctop(show_all=args.all, live_only=args.live).run()
     if not resume:
         return
     cwd, sid = resume
