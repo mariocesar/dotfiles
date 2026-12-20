@@ -51,6 +51,8 @@ CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
 # transcripts carry multi-MB request blobs; only the tail is ever read
 TAIL_BYTES = 4_000_000
 MAX_RECORDS = 600
+# records the viewer writes per step; a step stays under ~40 ms, so keys don't queue behind it
+DRAW_SLICE = 10
 RUNNING_SECS = 120
 FADE_SECS = 3600
 INLINE_MAX = 60
@@ -1093,6 +1095,8 @@ class Viewer(Vertical):
         self.transcript: Transcript | None = None
         self.journal_mtime: float | None = None
         self.mode = mode if (mode := recall("mode")) in MODES else MODES[0]
+        # records a draw has yet to write, a slice per step; empty when idle
+        self.drawing: list[dict] = []
         self._width = 0
         self._resize_timer: Timer | None = None
 
@@ -1141,6 +1145,8 @@ class Viewer(Vertical):
         new = self.transcript.read()
         if initial or new is None:
             self.rerender()
+        elif self.drawing:
+            self.drawing.extend(new)  # the draw in progress reaches them, in order
         elif new:
             for rec in new:
                 for r in render_record(rec, self.mode):
@@ -1153,20 +1159,41 @@ class Viewer(Vertical):
         feed = self.feed
         scroll_y = feed.scroll_y
         feed.clear()
+        self.drawing = []  # stops a draw still in progress
         if self.item is None:
             return
         if host := self.item.info.get("host"):
             feed.write(Text(f"runs on {host}: cctop sees its state, not its transcript", "dim"))
             return
-        renderables = (
-            self.render_workflow(self.item)
-            if self.transcript is None
-            else (r for rec in self.transcript.records for r in render_record(rec, self.mode))
-        )
-        for r in renderables:
-            feed.write(r, expand=True, scroll_end=False)
-        if self.transcript is not None and not self.transcript.records:
+        if self.transcript is None:
+            for r in self.render_workflow(self.item):
+                feed.write(r, expand=True, scroll_end=False)
+            self.settle(scroll_y)
+            return
+        self.drawing = list(self.transcript.records)
+        self.draw(self.drawing, 0, scroll_y)
+
+    def draw(self, records: list[dict], start: int, scroll_y: float) -> None:
+        """Writes a few records per step, so keys get through while a long transcript draws."""
+        if records is not self.drawing:
+            return  # a newer open, mode or resize started over
+        feed = self.feed
+        for rec in records[start : start + DRAW_SLICE]:
+            for r in render_record(rec, self.mode):
+                feed.write(r, expand=True, scroll_end=False)
+        start += DRAW_SLICE
+        if start < len(records):
+            if feed.follow:
+                feed.scroll_end(animate=False)
+            self.set_timer(0.001, lambda: self.draw(records, start, scroll_y))
+            return
+        self.drawing = []
+        if not records:
             feed.write(Text("no transcript yet", "dim"))
+        self.settle(scroll_y)
+
+    def settle(self, scroll_y: float) -> None:
+        feed = self.feed
         if feed.follow:
             feed.call_after_refresh(feed.scroll_end, animate=False)
         else:
