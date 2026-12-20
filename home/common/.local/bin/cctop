@@ -846,7 +846,18 @@ class SessionTree(Tree[Item]):
         return text
 
 
-WIDTH_FILE = Path.home() / ".local/state/cctop/list-width"
+STATE = Path.home() / ".local/state/cctop"
+
+
+def recall(name: str) -> str:
+    """A view setting kept from the last run, one small text file each, or ""."""
+    path = STATE / name
+    return path.read_text().strip() if path.exists() else ""
+
+
+def remember(name: str, value: object) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / name).write_text(f"{value}\n")
 
 
 class Grip(Widget):
@@ -862,8 +873,7 @@ class Grip(Widget):
     def on_mouse_up(self) -> None:
         if self.app.mouse_captured is self:
             self.release_mouse()
-            WIDTH_FILE.parent.mkdir(parents=True, exist_ok=True)
-            WIDTH_FILE.write_text(f"{self.app.list_width}\n")
+            remember("list-width", self.app.list_width)
 
     def on_mouse_move(self, event: MouseMove) -> None:
         if self.app.mouse_captured is self:
@@ -1082,7 +1092,7 @@ class Viewer(Vertical):
         self.item: Item | None = None
         self.transcript: Transcript | None = None
         self.journal_mtime: float | None = None
-        self.mode = MODES[0]
+        self.mode = mode if (mode := recall("mode")) in MODES else MODES[0]
         self._width = 0
         self._resize_timer: Timer | None = None
 
@@ -1470,7 +1480,7 @@ class Cctop(App):
         self.query_text = ""
         self._pending: Timer | None = None
         self._offered: tuple[str, ...] = ()
-        self.list_width = int(WIDTH_FILE.read_text()) if WIDTH_FILE.exists() else 0
+        self.list_width = int(recall("list-width") or 0)
 
     def get_default_screen(self) -> Screen:
         return Main(id="_default")
@@ -1558,6 +1568,7 @@ class Cctop(App):
                 yield tree
                 usage = Usage()
                 usage.border_title = "usage"
+                usage.display = recall("usage") == "shown"
                 yield usage
             yield Grip()
             yield Viewer()
@@ -1787,10 +1798,12 @@ class Cctop(App):
     def action_mode(self, mode: str | None = None) -> None:
         current = self.viewer.mode
         self.viewer.set_mode(mode or MODES[(MODES.index(current) + 1) % len(MODES)])
+        remember("mode", self.viewer.mode)
 
     def action_usage(self) -> None:
         usage = self.query_one(Usage)
         usage.display = not usage.display
+        remember("usage", "shown" if usage.display else "hidden")
         self.update_usage()
 
     def update_usage(self) -> None:
