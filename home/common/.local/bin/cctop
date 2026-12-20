@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import threading
 import time
 
 from rich.console import RenderableType
@@ -284,47 +285,96 @@ def search_text(item: Item) -> str:
     return " ".join(str(p) for p in parts if p).casefold()
 
 
+def live_item(s: dict, *, host: str = "") -> Item:
+    """A live session's row, from its record here or one read from another host."""
+    sid = str(s.get("sessionId"))
+    cwd = str(s.get("cwd") or "")
+    status = str(s.get("status") or "?")
+    updated = s.get("statusUpdatedAt") or s.get("updatedAt") or 0
+    updated = updated / 1000 if isinstance(updated, (int, float)) else 0
+    name = str(s.get("name") or Path(cwd).name)
+    name = f"{host}:{name}" if host else name
+    kind = str(s.get("kind") or "")
+    waiting = str(s.get("waitingFor") or "")
+    word, style = ATTENTION.get(status, (status, "red"))
+    label = row(
+        ("● ", style),
+        (f"{clip(name, 24):<25}", "bold"),
+        (f"{word:<10}", style),
+        (f"{'' if kind == 'interactive' else kind:<4}", "dim"),
+        (age(updated), "dim"),
+        (f"  {waiting}", style),
+    )
+    base = CLAUDE_DIR / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd) / sid
+    key = f"S:{host}:{sid}" if host else f"S:{sid}"
+    item = Item(key, "session", label, base.with_suffix(".jsonl"))
+    item.info = {
+        "title": name,
+        "sid": sid,
+        "cwd": cwd,
+        "status": status,
+        "attention": word,
+        "waiting_for": waiting,
+        "since": updated,
+        "started": s.get("startedAt") or 0,
+        "kind": kind,
+        "host": host,
+        "live": True,
+    }
+    return item
+
+
 def scan_live(*, show_all: bool) -> list[Item]:
     sessions = []
     for f in (CLAUDE_DIR / "sessions").glob("*.json"):
         s = read_json(f)
         if not alive(s.get("pid")) or "sessionId" not in s:
             continue
-        sid = s["sessionId"]
-        cwd = s.get("cwd", "")
-        base = CLAUDE_DIR / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd) / sid
-        status = s.get("status") or "?"
-        updated = (s.get("statusUpdatedAt") or s.get("updatedAt") or 0) / 1000
-        name = s.get("name") or Path(cwd).name
-        kind = s.get("kind", "")
-        word, style = ATTENTION.get(status, (status, "red"))
-        label = row(
-            ("● ", style),
-            (f"{clip(name, 24):<25}", "bold"),
-            (f"{word:<10}", style),
-            (f"{'' if kind == 'interactive' else kind:<4}", "dim"),
-            (age(updated), "dim"),
-            (f"  {s.get('waitingFor', '')}", style),
-        )
-        item = Item(f"S:{sid}", "session", label, base.with_suffix(".jsonl"))
-        meta = transcript_meta(item.path)
-        item.info = {
-            **meta,
-            "title": name,
-            "sid": sid,
-            "cwd": cwd,
-            "status": status,
-            "attention": word,
-            "waiting_for": s.get("waitingFor", ""),
-            "since": updated,
-            "kind": kind,
-            "live": True,
-        }
+        item = live_item(s)
+        item.info = {**transcript_meta(item.path), **item.info}
+        base = item.path.with_suffix("")
         item.children = scan_subagents(base, show_all=show_all) + scan_workflows(
             base, show_all=show_all
         )
-        sessions.append((s.get("startedAt", 0), item))
-    return [item for _, item in sorted(sessions, key=lambda p: p[0])]
+        sessions.append(item)
+    return sorted(sessions, key=lambda i: i.info["started"])
+
+
+HOSTS_FILE = Path.home() / ".config/cctop/hosts"
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")  # noqa: S108
+# run by sh on the host; each session record is named after its claude pid
+REMOTE_LIVE = (
+    "for f in ~/.claude/sessions/*.json; do p=${f##*/};"
+    ' [ -f "$f" ] && kill -0 "${p%.json}" 2>/dev/null && { cat "$f"; echo; }; done; true'
+)
+
+
+def fetch_remote(host: str) -> list[dict] | None:
+    """Live session records on another machine, or None when it can't be reached."""
+    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ControlMaster=auto"]
+    ssh += ["-o", f"ControlPath={RUNTIME}/cctop-ssh-%C", "-o", "ControlPersist=120"]
+    try:
+        done = subprocess.run(  # noqa: S603
+            [*ssh, host, "sh", "-s"],
+            input=REMOTE_LIVE,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    if done.returncode:
+        return None
+    records = []
+    for line in done.stdout.splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict) and rec.get("sessionId"):
+            records.append(rec)
+    return records
 
 
 def scan_recent(live: set[str]) -> list[Item]:
@@ -360,8 +410,13 @@ def scan_recent(live: set[str]) -> list[Item]:
 URGENCY = {"waiting": 0, "idle": 1, "busy": 2}
 
 
-def scan(*, show_all: bool, query: str, live_only: bool) -> list[Item]:
+def scan(
+    *, show_all: bool, query: str, live_only: bool, remote: dict[str, list[dict] | None]
+) -> list[Item]:
     live = scan_live(show_all=show_all)
+    live += [live_item(r, host=host) for host, records in remote.items() for r in records or []]
+    live.sort(key=lambda i: i.info["started"])
+    down = " ".join(host for host, records in remote.items() if records is None)
     sections = [("live", "live", "bold green", live)]
     if live_only:
         live.sort(key=lambda i: (URGENCY.get(i.info["status"], 3), i.info["since"]))
@@ -376,6 +431,8 @@ def scan(*, show_all: bool, query: str, live_only: bool) -> list[Item]:
         shown = [s for s in sessions if all(t in search_text(s) for t in terms)]
         count = f"{len(shown)}" if not terms else f"{len(shown)}/{len(sessions)}"
         label = row((name.upper(), style), (f"  {count}", "dim"))
+        if key == "live" and down:
+            label.append(f"  {down} unreachable", "red")
         groups.append(Item(f"G:{key}", "group", label, CLAUDE_DIR, {"total": len(sessions)}, shown))
     return groups
 
@@ -819,7 +876,8 @@ class Viewer(Vertical):
 
     def open(self, item: Item) -> None:
         self.item = item
-        self.transcript = None if item.kind == "workflow" else Transcript(item.path)
+        unread = item.kind == "workflow" or item.info.get("host")
+        self.transcript = None if unread else Transcript(item.path)
         self.journal_mtime = None
         self.feed.clear()
         self.feed.follow = True
@@ -846,7 +904,7 @@ class Viewer(Vertical):
             return
         if self.transcript is None:
             mt = mtime(self.item.path / "journal.jsonl")
-            if mt != self.journal_mtime:
+            if initial or mt != self.journal_mtime:
                 self.journal_mtime = mt
                 self.rerender()
             return
@@ -866,6 +924,9 @@ class Viewer(Vertical):
         scroll_y = feed.scroll_y
         feed.clear()
         if self.item is None:
+            return
+        if host := self.item.info.get("host"):
+            feed.write(Text(f"runs on {host}: cctop sees its state, not its transcript", "dim"))
             return
         renderables = (
             self.render_workflow(self.item)
@@ -924,6 +985,7 @@ class Viewer(Vertical):
                 facts += [
                     state,
                     it.info.get("kind", ""),
+                    it.info.get("host", ""),
                     tilde(it.info.get("cwd", "")),
                 ]
             case "subagent" | "agent":
@@ -1042,6 +1104,10 @@ class Cctop(App):
         super().__init__()
         self.show_all = show_all
         self.live_only = live_only
+        lines = HOSTS_FILE.read_text().splitlines() if HOSTS_FILE.exists() else []
+        self.hosts = [h for line in lines if (h := line.split("#")[0].strip())]
+        # each host's live records, None while unreachable; one watcher thread per host writes it
+        self.remote: dict[str, list[dict] | None] = {}
         self.query_text = ""
         self._pending: Timer | None = None
         self._offered: tuple[str, ...] = ()
@@ -1061,7 +1127,7 @@ class Cctop(App):
             case "resume('fresh')":
                 return warm is not None and warm <= 0
             case "terminal":
-                return bool(session and session.info.get("live"))
+                return bool(session and session.info.get("live") and not session.info.get("host"))
             case "follow" | "mode":
                 return viewer.transcript is not None
             case "fullscreen":
@@ -1163,9 +1229,22 @@ class Cctop(App):
         self.set_interval(2, self.refresh_tree)
         self.set_interval(0.5, self.blink)
         self.set_interval(0.5, self.viewer.poll)
+        # daemon threads, so an ssh still waiting on a host never holds up quitting
+        for host in self.hosts:
+            threading.Thread(target=self.watch_host, args=(host,), daemon=True).start()
+
+    def watch_host(self, host: str) -> None:
+        while True:
+            self.remote[host] = fetch_remote(host)
+            time.sleep(3)
 
     def refresh_tree(self) -> None:
-        groups = scan(show_all=self.show_all, query=self.query_text, live_only=self.live_only)
+        groups = scan(
+            show_all=self.show_all,
+            query=self.query_text,
+            live_only=self.live_only,
+            remote=dict(self.remote),
+        )
         self.sync(self.sessions.root, groups)
         flat = list(walk(groups))
         running = sum(i.info.get("state") == "running" for i in flat)
@@ -1315,10 +1394,11 @@ class Cctop(App):
         if item is None:
             return
         # notify.sh records the niri window each session was last prompted from
-        runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")  # noqa: S108
-        record = runtime / f"claude-window-{item.info['sid']}"
+        record = RUNTIME / f"claude-window-{item.info['sid']}"
         if not item.info.get("live"):
             self.notify("that session is not running", severity="warning")
+        elif host := item.info.get("host"):
+            self.notify(f"that session runs on {host}", severity="warning")
         elif not record.exists():
             self.notify("no window recorded for that session", severity="warning")
         else:
@@ -1355,7 +1435,11 @@ class Cctop(App):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=f"Sessions on other machines show up live when {tilde(str(HOSTS_FILE))}"
+        " lists their ssh hosts, one per line.",
+    )
     parser.add_argument(
         "-a", "--all", action="store_true", help="also list finished workflows and idle subagents"
     )
