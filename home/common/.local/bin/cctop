@@ -34,10 +34,11 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.events import Resize
+from textual.events import MouseMove, Resize
 from textual.message import Message
 from textual.reactive import reactive
 from textual.timer import Timer
+from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, RichLog, Static, Tree
 from textual.widgets.tree import TreeNode
 
@@ -537,6 +538,23 @@ class SessionTree(Tree[Item]):
     ]
 
 
+class Grip(Widget):
+    """Drag handle that sets the session list's width."""
+
+    def on_mouse_down(self) -> None:
+        self.capture_mouse()
+
+    def on_mouse_up(self) -> None:
+        self.release_mouse()
+
+    def on_mouse_move(self, event: MouseMove) -> None:
+        if self.app.mouse_captured is not self:
+            return
+        left = self.app.query_one("#left")
+        left.styles.max_width = "100%"
+        left.styles.width = max(30, min(event.screen_x - left.region.x, self.app.size.width - 40))
+
+
 class FollowChanged(Message):
     pass
 
@@ -836,6 +854,8 @@ class Cctop(App):
     CSS = """
     #main { height: 1fr; }
     #left { width: 66; max-width: 50%; }
+    Grip { width: 1; height: 100%; pointer: ew-resize; }
+    Grip:hover { background: $accent; }
     #filter { display: none; border: round $accent; height: 3; }
     #filter.active { display: block; }
     SessionTree {
@@ -890,6 +910,7 @@ class Cctop(App):
                 tree.guide_depth = 3
                 tree.border_title = "sessions"
                 yield tree
+            yield Grip()
             yield Viewer()
         yield Footer()
 
