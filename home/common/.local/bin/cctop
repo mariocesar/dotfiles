@@ -538,6 +538,9 @@ class SessionTree(Tree[Item]):
     ]
 
 
+WIDTH_FILE = Path.home() / ".local/state/cctop/list-width"
+
+
 class Grip(Widget):
     """Drag handle that sets the session list's width."""
 
@@ -545,14 +548,16 @@ class Grip(Widget):
         self.capture_mouse()
 
     def on_mouse_up(self) -> None:
-        self.release_mouse()
+        if self.app.mouse_captured is self:
+            self.release_mouse()
+            WIDTH_FILE.parent.mkdir(parents=True, exist_ok=True)
+            WIDTH_FILE.write_text(f"{self.app.list_width}\n")
 
     def on_mouse_move(self, event: MouseMove) -> None:
-        if self.app.mouse_captured is not self:
-            return
-        left = self.app.query_one("#left")
-        left.styles.max_width = "100%"
-        left.styles.width = max(30, min(event.screen_x - left.region.x, self.app.size.width - 40))
+        if self.app.mouse_captured is self:
+            left = self.app.query_one("#left")
+            width = event.screen_x - left.region.x
+            self.app.list_width = self.app.fit_list(width, self.app.size.width)
 
 
 class FollowChanged(Message):
@@ -898,6 +903,7 @@ class Cctop(App):
         self.show_all = show_all
         self.query_text = ""
         self._pending: Timer | None = None
+        self.list_width = int(WIDTH_FILE.read_text()) if WIDTH_FILE.exists() else 0
 
     def compose(self) -> ComposeResult:
         yield Header(icon="◆")
@@ -922,7 +928,22 @@ class Cctop(App):
     def viewer(self) -> Viewer:
         return self.query_one(Viewer)
 
+    def fit_list(self, width: int, total: int) -> int:
+        """Size the session list, keeping 40 columns for the transcript; returns the width used."""
+        width = max(30, min(width, total - 40))
+        left = self.query_one("#left")
+        left.styles.max_width = "100%"
+        left.styles.width = width
+        return width
+
+    def on_resize(self, event: Resize) -> None:
+        # self.size catches up only after this event
+        if self.list_width:
+            self.fit_list(self.list_width, event.size.width)
+
     def on_mount(self) -> None:
+        if self.list_width:
+            self.fit_list(self.list_width, self.size.width)
         self.refresh_tree()
         self.sessions.focus()
         first = next((s for g in self.sessions.root.children for s in g.children), None)
