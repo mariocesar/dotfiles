@@ -895,6 +895,7 @@ class Cctop(App):
         Binding("a", "all", "Show finished"),
         Binding("slash", "filter", "Filter"),
         Binding("r", "resume", "Resume"),
+        Binding("R", "resume('window')", "Resume in new window"),
         Binding("o", "terminal", "Open terminal"),
         Binding("ctrl+d", "page('down')", "Page", show=False),
         Binding("ctrl+u", "page('up')", "Page", show=False),
@@ -1041,17 +1042,32 @@ class Cctop(App):
             node = node.parent
         return node.data if node else None
 
-    def action_resume(self) -> None:
+    def action_resume(self, where: str = "here") -> None:
         item = self.cursor_session()
         if item is None:
             return
         info = item.info
+        cwd = info.get("cwd", "")
         if info.get("live"):
             self.notify("that session is still running", severity="warning")
-        elif not info.get("cwd"):
+        elif not cwd:
             self.notify("no working directory recorded for it", severity="error")
+        elif not Path(cwd).is_dir():
+            self.notify(f"{tilde(cwd)} no longer exists", severity="error")
+        elif where == "here":
+            self.exit((cwd, info["sid"]))
         else:
-            self.exit((info["cwd"], info["sid"]))
+            done = subprocess.run(  # noqa: S603
+                ["ghostty", "+new-window", f"--working-directory={cwd}"]  # noqa: S607
+                + ["-e", "claude", "--resume", info["sid"]],
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            if done.returncode:
+                self.notify(done.stderr.strip() or "ghostty opened no window", severity="error")
+            else:
+                self.notify(f"resuming {clip(info['title'], 40)} in a new window")
 
     def action_terminal(self) -> None:
         item = self.cursor_session()
