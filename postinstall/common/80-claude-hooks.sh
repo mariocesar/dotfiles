@@ -5,7 +5,8 @@ set -eu
 settings=~/.claude/settings.json
 hooks=~/.claude/hooks.json
 # notify.sh is the notifier; Claude's own channel makes Ghostty show every prompt a second time.
-filter='.hooks = $hooks[0] | .preferredNotifChannel = "notifications_disabled"'
+# Transcripts older than this are deleted (default 30 days), and cctop's history reads them.
+filter='.hooks = $hooks[0] | .preferredNotifChannel = "notifications_disabled" | .cleanupPeriodDays = 60'
 
 [ -f "$settings" ] || echo '{}' > "$settings"
 
