@@ -16,7 +16,7 @@ with a following transcript."""
 import re
 import argparse
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
@@ -32,12 +32,13 @@ from rich.padding import Padding
 from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
-from textual.app import App, ComposeResult
-from textual.binding import Binding
+from textual.app import App, ComposeResult, SystemCommand
+from textual.binding import ActiveBinding, Binding
 from textual.containers import Horizontal, Vertical
 from textual.events import MouseMove, Resize
 from textual.message import Message
 from textual.reactive import reactive
+from textual.screen import Screen
 from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, RichLog, Static, Tree
@@ -809,6 +810,14 @@ class Viewer(Vertical):
         )
         self.poll(initial=True)
         self.update_info()
+        self.app.refresh_footer()
+
+    def cache_left(self) -> float | None:
+        """Seconds a finished session's prompt cache stays warm, negative once cold."""
+        it, t = self.item, self.transcript
+        if not it or it.kind != "session" or it.info.get("live") or not t or not t.replied:
+            return None
+        return t.replied + t.cache_ttl - time.time()
 
     def update_item(self, item: Item) -> None:
         self.item = item
@@ -907,9 +916,7 @@ class Viewer(Vertical):
                 facts.append(f"ctx {kilo(t.context)}")
         left.append("\n")
         left.append("  ·  ".join(f for f in facts if f and f != "-"), "dim")
-        t = self.transcript
-        if it.kind == "session" and not it.info.get("live") and t and t.replied:
-            warm = t.replied + t.cache_ttl - time.time()
+        if (warm := self.cache_left()) is not None and (t := self.transcript):
             left.append("\n")
             if warm > 0:
                 left.append(
@@ -949,6 +956,15 @@ class Viewer(Vertical):
         self.mode = mode
         self.rerender()
         self.update_info()
+
+
+class Main(Screen):
+    """Its footer offers only what fits the selection; every key keeps working."""
+
+    @property
+    def active_bindings(self) -> dict[str, ActiveBinding]:
+        shown = super().active_bindings
+        return {k: b for k, b in shown.items() if self.app.suggests(b.binding.action)}
 
 
 class Cctop(App):
@@ -992,7 +1008,7 @@ class Cctop(App):
         Binding("a", "all", "Show finished"),
         Binding("slash", "filter", "Filter"),
         Binding("r", "resume", "Resume"),
-        Binding("R", "resume('window')", "Resume in new window"),
+        Binding("R", "resume('window')", "Resume in window"),
         Binding("n", "resume('fresh')", "Start fresh"),
         Binding("o", "terminal", "Open terminal"),
         Binding("ctrl+d", "page('down')", "Page", show=False),
@@ -1004,7 +1020,73 @@ class Cctop(App):
         self.show_all = show_all
         self.query_text = ""
         self._pending: Timer | None = None
+        self._offered: tuple[str, ...] = ()
         self.list_width = int(WIDTH_FILE.read_text()) if WIDTH_FILE.exists() else 0
+
+    def get_default_screen(self) -> Screen:
+        return Main(id="_default")
+
+    def suggests(self, action: str) -> bool:
+        viewer, session = self.viewer, self.cursor_session()
+        shown = viewer.item
+        warm = viewer.cache_left() if session and shown and session.key == shown.key else None
+        match action:
+            case "resume" | "resume('window')":
+                return warm is not None and warm > 0
+            case "resume('fresh')":
+                return warm is not None and warm <= 0
+            case "terminal":
+                return bool(session and session.info.get("live"))
+            case "follow" | "mode":
+                return viewer.transcript is not None
+            case "fullscreen":
+                return viewer.item is not None
+        return True
+
+    def refresh_footer(self) -> None:
+        # the footer rebuilds itself on every refresh, so only when its keys change
+        offered = tuple(b.action for b in self.BINDINGS if self.suggests(b.action))
+        if offered != self._offered:
+            self._offered = offered
+            self.refresh_bindings()
+
+    def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
+        yield from super().get_system_commands(screen)
+        for title, help_, callback in (
+            ("Resume", "r · resume the selected session in this terminal", self.action_resume),
+            (
+                "Resume in window",
+                "R · resume it in a new Ghostty window, keeping cctop open",
+                lambda: self.action_resume("window"),
+            ),
+            (
+                "Start fresh",
+                "n · new session in its directory, briefed on it instead of re-reading it",
+                lambda: self.action_resume("fresh"),
+            ),
+            (
+                "Open terminal",
+                "o · bring a live session's window to the front",
+                self.action_terminal,
+            ),
+            ("Follow", "f · keep the transcript scrolled to its newest line", self.action_follow),
+            ("Zoom", "z · show the transcript alone, or go back", self.action_fullscreen),
+            ("Filter", "/ · filter sessions by title, prompt or path", self.action_filter),
+            (
+                "Show finished",
+                "a · also list finished workflows and idle subagents",
+                self.action_all,
+            ),
+            *(
+                (
+                    f"Mode {m}",
+                    f"{n} · show the transcript in {m} mode",
+                    lambda m=m: self.action_mode(m),
+                )
+                for n, m in enumerate(MODES, 1)
+            ),
+        ):
+            yield SystemCommand(title, help_, callback)
 
     def compose(self) -> ComposeResult:
         yield Header(icon="◆")
@@ -1066,6 +1148,7 @@ class Cctop(App):
             match = next((i for i in flat if i.key == current.key), None)
             if match:
                 self.viewer.update_item(match)
+        self.refresh_footer()
 
     def sync(self, parent: TreeNode[Item], items: list[Item]) -> None:
         existing = {n.data.key: n for n in parent.children if n.data}
@@ -1100,6 +1183,7 @@ class Cctop(App):
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[Item]) -> None:
         # debounce, so holding j does not parse every transcript on the way
         self.show(event.node.data, 0.12)
+        self.refresh_footer()
 
     def on_tree_node_selected(self, event: Tree.NodeSelected[Item]) -> None:
         event.stop()
