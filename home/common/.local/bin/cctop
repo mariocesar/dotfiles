@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --quiet --script
-# Read-only top for Claude Code: live and recent sessions, subagents, workflows, transcripts.
+# Read-only top for Claude Code: live and recent sessions, agents, workflows, shells, transcripts.
 # /// script
 # requires-python = ">=3.12"
 # dependencies = ["textual>=8.2"]
@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -237,6 +238,51 @@ def scan_workflows(base: Path, *, show_all: bool) -> list[Item]:
     return items
 
 
+def held_outputs(pid: object) -> set[str] | None:
+    """The files a claude process's children write their output to; None without /proc."""
+    if not isinstance(pid, int) or not Path("/proc").is_dir():
+        return None
+    held = set()
+    for children in Path(f"/proc/{pid}/task").glob("*/children"):
+        try:
+            pids = children.read_text().split()
+        except OSError:
+            continue
+        for child in pids:
+            try:
+                held.add(str(Path(f"/proc/{child}/fd/1").readlink()))
+            except OSError:
+                continue
+    return held
+
+
+def scan_shells(session: Item, *, show_all: bool) -> list[Item]:
+    """A live session's background shells, named by the Bash call that started each."""
+    tasks = TASKS / session.path.parent.name / session.path.stem / "tasks"
+    files = [f for f in tasks.glob("b*.output") if not f.is_symlink()]
+    if not files:
+        return []
+    totals = _totals.setdefault(session.path, Totals(session.path))
+    totals.read()
+    held = held_outputs(session.info.get("pid"))
+    items = []
+    for f in sorted(files, key=lambda p: mtime(p) or 0):
+        # a foreground command's file is not in it, and goes away when the command returns
+        if not (call := totals.shells.get(f.stem)):
+            continue
+        mt = mtime(f) or 0
+        running = time.time() - mt < RUNNING_SECS if held is None else str(f) in held
+        if not running and time.time() - mt > FADE_SECS and not show_all:
+            continue
+        state = "running" if running else "done"
+        desc = call.get("description") or call.get("command") or f.stem
+        name = f"{clip(desc, 30):<31}"
+        label = row(("$ ", "green"), (name, ""), state_cell(state), (age(mt), "dim"))
+        info = {"title": desc, "state": state, "command": call.get("command", "")}
+        items.append(Item(f"B:{f}", "shell", label, f, info))
+    return items
+
+
 # both ends of a transcript: titles get rewritten through the session, cwd is near the start
 META_BYTES = 256_000
 META_LINE = re.compile(rb'^\{"type":"(?:custom-title|ai-title|last-prompt)"')
@@ -352,6 +398,7 @@ def live_item(s: dict, *, host: str = "", viewer: str = "") -> Item:
         # the session whose terminal shows this one, for its recorded window
         "terminal": viewer or sid,
         "live": True,
+        "pid": s.get("pid"),
     }
     return item
 
@@ -373,15 +420,19 @@ def scan_live(*, show_all: bool) -> list[Item]:
     for item in live_items([s for s in records if alive(s.get("pid")) and "sessionId" in s]):
         item.info = {**transcript_meta(item.path), **item.info}
         base = item.path.with_suffix("")
-        item.children = scan_subagents(base, show_all=show_all) + scan_workflows(
-            base, show_all=show_all
-        )
+        item.children = [
+            *scan_subagents(base, show_all=show_all),
+            *scan_workflows(base, show_all=show_all),
+            *scan_shells(item, show_all=show_all),
+        ]
         sessions.append(item)
     return sorted(sessions, key=lambda i: i.info["started"])
 
 
 HOSTS_FILE = Path.home() / ".config/cctop/hosts"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")  # noqa: S108
+# Claude Code writes each shell command's output under here, by project and session
+TASKS = Path(tempfile.gettempdir()) / f"claude-{os.getuid()}"
 # run by sh on the host; each session record is named after its claude pid
 REMOTE_LIVE = (
     "for f in ~/.claude/sessions/*.json; do p=${f##*/};"
@@ -1033,6 +1084,32 @@ class Transcript:
 MSG_ID = re.compile(rb'"id":"(msg_[0-9A-Za-z_-]+)"')
 TOOL_ID = re.compile(rb'"type":"tool_use","id":"(toolu_[0-9A-Za-z_-]+)"')
 OUTPUT = re.compile(rb'"output_tokens":(\d+)')
+BASH_CALL = re.compile(rb'"type":"tool_use","id":"(toolu_[0-9A-Za-z_-]+)","name":"Bash","input":')
+RESULT_OF = re.compile(rb'"tool_use_id":"(toolu_[0-9A-Za-z_-]+)"')
+# a background shell's result names its output file
+TASK_FILE = re.compile(rb"/tasks/(b[0-9a-z]+)\.output")
+DECODER = json.JSONDecoder()
+# a shell's output is re-read whole on each write, so only its tail
+OUTPUT_TAIL = 64_000
+
+
+def output_tail(path: Path) -> Text:
+    try:
+        with path.open("rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(size - OUTPUT_TAIL, 0))
+            data = f.read()
+    except OSError:
+        return Text("its output file is gone", "dim")
+    if not data:
+        return Text("no output yet", "dim")
+    if size > OUTPUT_TAIL:
+        data = data[data.find(b"\n") + 1 :]  # from the first whole line
+    text = Text.from_ansi(data.decode(errors="replace"))
+    if size > OUTPUT_TAIL:
+        note = f"… {kilo(size - len(data))}B before this, all in {path}\n"
+        text = Text.assemble((note, "dim"), text)
+    return text
 
 
 class Totals:
@@ -1049,8 +1126,11 @@ class Totals:
         self.usage: dict[bytes, tuple[int, int, int, int]] = {}
         self.tools: set[bytes] = set()
         self.prompts = 0
+        # Bash inputs by call until their result comes, then by the shell's task id if it went on
+        self.calls: dict[bytes, dict] = {}
+        self.shells: dict[str, dict] = {}
 
-    def read(self) -> None:  # noqa: C901
+    def read(self) -> None:  # noqa: C901, PLR0912
         try:
             st = self.path.stat()
             if st.st_ino != self.ino or st.st_size < self.pos:
@@ -1064,13 +1144,29 @@ class Totals:
         cut = data.rfind(b"\n") + 1
         self.pos += cut
         for raw in data[:cut].splitlines():
+            if raw.startswith(b'{"type":"api-request'):
+                continue  # copies of the conversation sent to the API
             if b'"type":"assistant"' in raw:
                 if (m := MSG_ID.search(raw)) and (u := USAGE.search(raw)):
                     out = OUTPUT.search(raw, u.end())
                     output = int(out.group(1)) if out else 0
                     self.usage[m.group(1)] = (*map(int, u.groups()), output)
                 self.tools.update(TOOL_ID.findall(raw))
-            elif b'"type":"user"' in raw and b'"tool_use_id"' not in raw:
+                for bash in BASH_CALL.finditer(raw):
+                    try:
+                        call, _ = DECODER.raw_decode(raw[bash.end() :].decode())
+                    except ValueError:
+                        continue
+                    self.calls[bash.group(1)] = call
+            elif b'"type":"user"' not in raw:
+                continue
+            elif b'"tool_use_id"' in raw:
+                result = RESULT_OF.search(raw)
+                call = self.calls.pop(result.group(1), None) if result else None
+                if call is not None and (task := TASK_FILE.search(raw)):
+                    # the first result naming the file started it; later ones only read it
+                    self.shells.setdefault(task.group(1).decode(), call)
+            else:
                 try:
                     rec = json.loads(raw)
                 except ValueError:
@@ -1110,14 +1206,13 @@ class Viewer(Vertical):
 
     def open(self, item: Item) -> None:
         self.item = item
-        unread = item.kind == "workflow" or item.info.get("host")
+        unread = item.kind in ("workflow", "shell") or item.info.get("host")
         self.transcript = None if unread else Transcript(item.path)
         self.journal_mtime = None
         self.feed.clear()
         self.feed.follow = True
-        self.feed.border_title = {"workflow": "workflow", "session": "transcript"}.get(
-            item.kind, "agent transcript"
-        )
+        titles = {"workflow": "workflow", "session": "transcript", "shell": "output"}
+        self.feed.border_title = titles.get(item.kind, "agent transcript")
         self.poll(initial=True)
         self.update_info()
         self.app.refresh_footer()
@@ -1137,7 +1232,8 @@ class Viewer(Vertical):
         if self.item is None:
             return
         if self.transcript is None:
-            mt = mtime(self.item.path / "journal.jsonl")
+            shell = self.item.kind == "shell"
+            mt = mtime(self.item.path if shell else self.item.path / "journal.jsonl")
             if initial or mt != self.journal_mtime:
                 self.journal_mtime = mt
                 self.rerender()
@@ -1164,6 +1260,10 @@ class Viewer(Vertical):
             return
         if host := self.item.info.get("host"):
             feed.write(Text(f"runs on {host}: cctop sees its state, not its transcript", "dim"))
+            return
+        if self.item.kind == "shell":
+            feed.write(output_tail(self.item.path), expand=True, scroll_end=False)
+            self.settle(scroll_y)
             return
         if self.transcript is None:
             for r in self.render_workflow(self.item):
@@ -1226,7 +1326,7 @@ class Viewer(Vertical):
             )
             yield from render_value(e.get("result"))
 
-    def update_info(self) -> None:  # noqa: C901
+    def update_info(self) -> None:  # noqa: C901, PLR0912
         it = self.item
         if it is None:
             return
@@ -1253,6 +1353,9 @@ class Viewer(Vertical):
                 facts += [it.info.get("agentType", ""), it.info.get("phase", "")]
             case "workflow":
                 facts += [tilde(str(it.info.get("script") or it.path))]
+            case "shell":
+                command = it.info.get("command", "").strip().splitlines()
+                facts += [it.info.get("state", ""), clip(command[0], 100) if command else ""]
         if t := self.transcript:
             if t.model:
                 facts.append(t.model)
