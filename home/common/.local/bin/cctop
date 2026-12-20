@@ -77,6 +77,12 @@ def age(ts: float) -> str:
     return f"{s // 86400}d"
 
 
+def span(seconds: float) -> str:
+    s = max(0, int(seconds))
+    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    return f"{d}d{h}h" if d else f"{h}h{m}m" if h else f"{m}m"
+
+
 def clip(value: object, n: int) -> str:
     s = " ".join(str(value).split())
     return s if len(s) <= n else s[: n - 1] + "…"
@@ -922,6 +928,8 @@ class Feed(RichLog):
 
 
 def kilo(n: int) -> str:
+    if n >= 1_000_000:  # noqa: PLR2004
+        return f"{n / 1_000_000:.1f}M"
     return f"{n / 1000:.0f}k" if n >= 1000 else str(n)
 
 
@@ -1004,6 +1012,62 @@ class Transcript:
             if ts := rec.get("timestamp"):
                 self.replied = datetime.fromisoformat(ts).timestamp()
         return True
+
+
+MSG_ID = re.compile(rb'"id":"(msg_[0-9A-Za-z_-]+)"')
+TOOL_ID = re.compile(rb'"type":"tool_use","id":"(toolu_[0-9A-Za-z_-]+)"')
+OUTPUT = re.compile(rb'"output_tokens":(\d+)')
+
+
+class Totals:
+    """A transcript's lifetime use, read incrementally; a message spans records but counts once."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._reset()
+
+    def _reset(self) -> None:
+        self.pos = 0
+        self.ino = 0
+        # per message: uncached input, cache writes, cache reads, output
+        self.usage: dict[bytes, tuple[int, int, int, int]] = {}
+        self.tools: set[bytes] = set()
+        self.prompts = 0
+
+    def read(self) -> None:  # noqa: C901
+        try:
+            st = self.path.stat()
+            if st.st_ino != self.ino or st.st_size < self.pos:
+                self._reset()
+                self.ino = st.st_ino
+            with self.path.open("rb") as f:
+                f.seek(self.pos)
+                data = f.read()
+        except OSError:
+            return
+        cut = data.rfind(b"\n") + 1
+        self.pos += cut
+        for raw in data[:cut].splitlines():
+            if b'"type":"assistant"' in raw:
+                if (m := MSG_ID.search(raw)) and (u := USAGE.search(raw)):
+                    out = OUTPUT.search(raw, u.end())
+                    output = int(out.group(1)) if out else 0
+                    self.usage[m.group(1)] = (*map(int, u.groups()), output)
+                self.tools.update(TOOL_ID.findall(raw))
+            elif b'"type":"user"' in raw and b'"tool_use_id"' not in raw:
+                try:
+                    rec = json.loads(raw)
+                except ValueError:
+                    continue
+                if rec.get("isMeta") or rec.get("isSidechain"):
+                    continue
+                content = (rec.get("message") or {}).get("content")
+                blocks = [content] if isinstance(content, str) else content or []
+                texts = [b if isinstance(b, str) else b.get("text", "") for b in blocks]
+                typed = [t for t in texts if isinstance(t, str) and t.strip()]
+                # typed text, or a slash command, which arrives wrapped in tags
+                if any("<command-name>" in t or not t.startswith(("<", "[Request")) for t in typed):
+                    self.prompts += 1
 
 
 class Viewer(Vertical):
@@ -1197,6 +1261,105 @@ class Viewer(Vertical):
         self.update_info()
 
 
+RATE_LIMITS = {
+    "five_hour": "5 hours",
+    "seven_day": "week",
+    "seven_day_opus": "week opus",
+    "seven_day_sonnet": "week sonnet",
+}
+_totals: dict[Path, Totals] = {}
+
+
+def bar(pct: float, width: int = 12) -> Text:
+    filled = round(width * min(max(pct, 0), 100) / 100)
+    style = "green" if pct < 50 else "yellow" if pct < 80 else "red"  # noqa: PLR2004
+    return Text.assemble(("█" * filled, style), ("░" * (width - filled), "dim"))
+
+
+class Usage(Static):
+    """Plan limits, as the freshest status line reported them, and the selected session's use."""
+
+    def update_for(self, session: Item | None, live: list[Item]) -> None:  # noqa: C901, PLR0915
+        if not self.display:
+            return
+        now = time.time()
+        # statusline-command.sh keeps the last input each session's status line got
+        files = sorted(RUNTIME.glob("claude-status-*.json"), key=lambda p: mtime(p) or 0)
+        text = Text("plan", "bold")
+        reports = ((p, r) for p in reversed(files) if (r := read_json(p)).get("rate_limits"))
+        plan = next(reports, None)
+        if plan:
+            text.append(f"  as of {age(mtime(plan[0]) or 0)} ago\n", "dim")
+            for key, limit in plan[1]["rate_limits"].items():
+                if not isinstance(limit, dict) or (pct := limit.get("used_percentage")) is None:
+                    continue
+                text.append(f" {RATE_LIMITS.get(key, key.replace('_', ' ')):<12}")
+                text.append_text(bar(pct))
+                text.append(f" {pct:>3.0f}%")
+                if resets := limit.get("resets_at"):
+                    text.append(f"  resets in {span(resets - now)}", "dim")
+                text.append("\n")
+        else:
+            text.append("\n no status line has reported it yet\n", "dim")
+        costs = [
+            c
+            for i in live
+            if not i.info.get("host")
+            and (c := read_json(RUNTIME / f"claude-status-{i.info['sid']}.json").get("cost"))
+        ]
+        if costs:
+            spent = sum(c.get("total_cost_usd") or 0 for c in costs)
+            text.append(f" {'live':<12}{len(live)} sessions, ${spent:.2f} spent by ")
+            text.append(f"{len(costs)} that reported it\n" if len(costs) < len(live) else "them\n")
+
+        if session is None:
+            self.update(text)
+            return
+        info = session.info
+        text.append(f"\n{clip(info.get('title', ''), 50)}\n", "bold")
+        if host := info.get("host"):
+            text.append(f" runs on {host}: its use stays there\n", "dim")
+            self.update(text)
+            return
+        s = read_json(RUNTIME / f"claude-status-{info['sid']}.json")
+        model = (s.get("model") or {}).get("display_name")
+        model = model or str(info.get("model", "")).removeprefix("claude-")
+        effort = (s.get("effort") or {}).get("level")
+        text.append(f" {'model':<12}{model}" + (f", {effort} effort\n" if effort else "\n"))
+        ctx = s.get("context_window") or {}
+        current = ctx.get("current_usage") or {}
+        keys = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        tokens = sum(current.get(k) or 0 for k in keys) or info.get("context", 0)
+        text.append(f" {'context':<12}")
+        if (pct := ctx.get("used_percentage")) is not None:
+            text.append_text(bar(pct))
+            text.append(f" {pct:>3.0f}%  ")
+        text.append(f"{kilo(tokens)} tokens\n")
+        if cache := s.get("prompt_cache"):
+            left = (cache.get("expires_at") or 0) - now
+            hits = cache.get("hit_ratio") or 0
+            rebuild = kilo(cache.get("recache_tokens_if_cold") or 0)
+            text.append(f" {'cache':<12}")
+            text.append(*((f"warm {span(left)}", "green") if left > 0 else ("cold", "yellow")))
+            text.append(f", {hits:.0%} hits, a cold start re-reads {rebuild}\n")
+        if cost := s.get("cost"):
+            spent = cost.get("total_cost_usd") or 0
+            took = (cost.get("total_duration_ms") or 0) / 1000
+            api = (cost.get("total_api_duration_ms") or 0) / 1000
+            added = cost.get("total_lines_added") or 0
+            removed = cost.get("total_lines_removed") or 0
+            text.append(f" {'cost':<12}${spent:.2f} in {span(took)}")
+            text.append(f", {span(api)} waiting on the API, +{added} -{removed} lines\n")
+        t = _totals.setdefault(session.path, Totals(session.path))
+        t.read()
+        fresh, written, cached, out = (sum(u[n] for u in t.usage.values()) for n in range(4))
+        text.append(f" {'tokens':<12}{kilo(cached)} read from cache, {kilo(written)} written,")
+        text.append(f" {kilo(fresh)} uncached, {kilo(out)} out\n")
+        text.append(f" {'activity':<12}{t.prompts} prompts, {len(t.usage)} requests,")
+        text.append(f" {len(t.tools)} tool calls")
+        self.update(text)
+
+
 class Main(Screen):
     """Its footer offers only what fits the selection; every key keeps working."""
 
@@ -1218,6 +1381,13 @@ class Cctop(App):
     Grip:hover { background: $accent; }
     #filter { display: none; border: round $accent; height: 3; }
     #filter.active { display: block; }
+    Usage {
+        display: none;
+        height: auto;
+        border: round $panel-lighten-2;
+        border-title-color: $text-muted;
+        padding: 0 1;
+    }
     SessionTree {
         height: 1fr;
         border: round $panel-lighten-2;
@@ -1252,6 +1422,7 @@ class Cctop(App):
         Binding("R", "resume('window')", "Resume in window"),
         Binding("n", "resume('fresh')", "Start fresh"),
         Binding("o", "terminal", "Open terminal"),
+        Binding("u", "usage", "Usage"),
         Binding("ctrl+d", "page('down')", "Page", show=False),
         Binding("ctrl+u", "page('up')", "Page", show=False),
     ]
@@ -1318,6 +1489,11 @@ class Cctop(App):
                 "o · bring a live session's window to the front",
                 self.action_terminal,
             ),
+            (
+                "Usage",
+                "u · plan limits, and the selected session's context, cache, cost and tokens",
+                self.action_usage,
+            ),
             ("Follow", "f · keep the transcript scrolled to its newest line", self.action_follow),
             ("Zoom", "z · show the transcript alone, or go back", self.action_fullscreen),
             ("Filter", "/ · filter sessions by title, prompt or path", self.action_filter),
@@ -1348,6 +1524,9 @@ class Cctop(App):
                 tree.guide_depth = 3
                 tree.border_title = "sessions"
                 yield tree
+                usage = Usage()
+                usage.border_title = "usage"
+                yield usage
             yield Grip()
             yield Viewer()
         yield Footer()
@@ -1412,6 +1591,7 @@ class Cctop(App):
             if match:
                 self.viewer.update_item(match)
         self.refresh_footer()
+        self.update_usage()
 
     def sync(self, parent: TreeNode[Item], items: list[Item]) -> None:
         cursor = self.sessions.cursor_node
@@ -1456,6 +1636,7 @@ class Cctop(App):
         # debounce, so holding j does not parse every transcript on the way
         self.show(event.node.data, 0.12)
         self.refresh_footer()
+        self.update_usage()
 
     def on_tree_node_selected(self, event: Tree.NodeSelected[Item]) -> None:
         event.stop()
@@ -1574,6 +1755,16 @@ class Cctop(App):
     def action_mode(self, mode: str | None = None) -> None:
         current = self.viewer.mode
         self.viewer.set_mode(mode or MODES[(MODES.index(current) + 1) % len(MODES)])
+
+    def action_usage(self) -> None:
+        usage = self.query_one(Usage)
+        usage.display = not usage.display
+        self.update_usage()
+
+    def update_usage(self) -> None:
+        live = self.sessions.root.children[0].data if self.sessions.root.children else None
+        sessions = [i for i in walk(live.children) if i.kind == "session"] if live else []
+        self.query_one(Usage).update_for(self.cursor_session(), sessions)
 
     def action_all(self) -> None:
         self.show_all = not self.show_all

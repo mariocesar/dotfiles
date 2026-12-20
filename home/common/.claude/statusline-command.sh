@@ -5,16 +5,20 @@
 #   - model display name + reasoning effort level
 #   - context window usage (bar + %)
 #   - Claude.ai 5-hour and 7-day (1w) rate-limit usage: % used, with time-to-reset when available
+# It also keeps its input in $XDG_RUNTIME_DIR/claude-status-<session>.json, for cctop's usage panel.
 # Managed by the statusline-setup agent — ask Claude to update it rather than
 # editing by hand, so ~/.claude/settings.json stays in sync.
 set -u
 
+input=$(cat)
+
 # One jq call: each costs ~25 ms, and this runs on every redraw.
-IFS=$'\x1f' read -r cwd model effort ctx_pct h5_pct h5_left w1_pct w1_left dur_s < <(
+IFS=$'\x1f' read -r sid cwd model effort ctx_pct h5_pct h5_left w1_pct w1_left dur_s < <(
   jq -r '
     def pct: tonumber? | [., 0] | max | round;
     def left: tonumber? | . - now | floor;
-    [ .workspace.current_dir // .cwd,
+    [ .session_id,
+      .workspace.current_dir // .cwd,
       .model.display_name,
       .effort.level,
       (.context_window.used_percentage | pct) // null,
@@ -23,8 +27,13 @@ IFS=$'\x1f' read -r cwd model effort ctx_pct h5_pct h5_left w1_pct w1_left dur_s
       (.rate_limits.seven_day.used_percentage | pct) // null,
       (.rate_limits.seven_day.resets_at | left) // null,
       (.cost.total_duration_ms | tonumber? | . / 1000 | floor) // null
-    ] | join("\u001f")'
+    ] | join("\u001f")' <<<"$input"
 )
+
+if [[ -n "$sid" ]]; then
+  status="${XDG_RUNTIME_DIR:-/tmp}/claude-status-$sid.json"
+  printf '%s\n' "$input" >"$status.tmp" && mv -f "$status.tmp" "$status"
+fi
 
 DIM='\033[2m'; RESET='\033[0m'; BOLD='\033[1m'
 CYAN='\033[36m'; GREEN='\033[32m'; YELLOW='\033[33m'; RED='\033[31m'; MAGENTA='\033[35m'
