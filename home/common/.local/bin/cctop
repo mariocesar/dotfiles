@@ -55,7 +55,12 @@ INLINE_MAX = 60
 # cheap prefilter before json.loads; escaped quotes inside blobs never match
 WANTED = re.compile(rb'"type":\s*"(?:assistant|user|ai-title)"')
 
-STATUS_STYLE = {"busy": "green", "idle": "yellow"}
+# what a live session's status asks of you
+ATTENTION = {
+    "busy": ("working", "green"),
+    "waiting": ("blocked", "bold red"),
+    "idle": ("your turn", "yellow"),
+}
 STATE_STYLE = {"running": "yellow", "done": "green", "quiet": "dim"}
 
 
@@ -292,12 +297,14 @@ def scan_live(*, show_all: bool) -> list[Item]:
         updated = (s.get("statusUpdatedAt") or s.get("updatedAt") or 0) / 1000
         name = s.get("name") or Path(cwd).name
         kind = s.get("kind", "")
+        word, style = ATTENTION.get(status, (status, "red"))
         label = row(
-            ("● ", STATUS_STYLE.get(status, "red")),
+            ("● ", style),
             (f"{clip(name, 24):<25}", "bold"),
-            (f"{status:<6} ", STATUS_STYLE.get(status, "red")),
+            (f"{word:<10}", style),
             (f"{'' if kind == 'interactive' else kind:<4}", "dim"),
             (age(updated), "dim"),
+            (f"  {s.get('waitingFor', '')}", style),
         )
         item = Item(f"S:{sid}", "session", label, base.with_suffix(".jsonl"))
         meta = transcript_meta(item.path)
@@ -307,6 +314,9 @@ def scan_live(*, show_all: bool) -> list[Item]:
             "sid": sid,
             "cwd": cwd,
             "status": status,
+            "attention": word,
+            "waiting_for": s.get("waitingFor", ""),
+            "since": updated,
             "kind": kind,
             "live": True,
         }
@@ -900,8 +910,11 @@ class Viewer(Vertical):
         facts = []
         match it.kind:
             case "session":
+                state = it.info.get("attention") or it.info.get("status", "")
+                if waiting := it.info.get("waiting_for"):
+                    state += f" on {waiting}"
                 facts += [
-                    it.info.get("status", ""),
+                    state,
                     it.info.get("kind", ""),
                     tilde(it.info.get("cwd", "")),
                 ]
@@ -1021,6 +1034,7 @@ class Cctop(App):
         self.query_text = ""
         self._pending: Timer | None = None
         self._offered: tuple[str, ...] = ()
+        self._lit = False
         self.list_width = int(WIDTH_FILE.read_text()) if WIDTH_FILE.exists() else 0
 
     def get_default_screen(self) -> Screen:
@@ -1134,6 +1148,7 @@ class Cctop(App):
             # node lines exist only after the first layout
             self.call_after_refresh(self.sessions.move_cursor, first)
         self.set_interval(2, self.refresh_tree)
+        self.set_interval(0.5, self.blink)
         self.set_interval(0.5, self.viewer.poll)
 
     def refresh_tree(self) -> None:
@@ -1141,14 +1156,25 @@ class Cctop(App):
         self.sync(self.sessions.root, groups)
         flat = list(walk(groups))
         running = sum(i.info.get("state") == "running" for i in flat)
+        blocked = sum(i.info.get("status") == "waiting" for i in flat)
         live = groups[0].info["total"]
-        self.sub_title = f"{live} live sessions · {running} running"
+        self.sub_title = f"{live} live sessions · {blocked} blocked · {running} running"
         current = self.viewer.item
         if current:
             match = next((i for i in flat if i.key == current.key), None)
             if match:
                 self.viewer.update_item(match)
         self.refresh_footer()
+
+    def blink(self) -> None:
+        self._lit = not self._lit
+        for group in self.sessions.root.children:
+            for node in group.children:
+                if node.data and node.data.info.get("status") == "waiting":
+                    label = node.data.label.copy()
+                    if self._lit:
+                        label.stylize("reverse")
+                    node.set_label(label)
 
     def sync(self, parent: TreeNode[Item], items: list[Item]) -> None:
         existing = {n.data.key: n for n in parent.children if n.data}
