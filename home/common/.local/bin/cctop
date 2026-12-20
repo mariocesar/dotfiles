@@ -285,7 +285,7 @@ def search_text(item: Item) -> str:
     return " ".join(str(p) for p in parts if p).casefold()
 
 
-def live_item(s: dict, *, host: str = "") -> Item:
+def live_item(s: dict, *, host: str = "", viewer: str = "") -> Item:
     """A live session's row, from its record here or one read from another host."""
     sid = str(s.get("sessionId"))
     cwd = str(s.get("cwd") or "")
@@ -293,10 +293,16 @@ def live_item(s: dict, *, host: str = "") -> Item:
     updated = s.get("statusUpdatedAt") or s.get("updatedAt") or 0
     updated = updated / 1000 if isinstance(updated, (int, float)) else 0
     name = str(s.get("name") or Path(cwd).name)
+    # a fork is named "<its parent's name> ⑂ <its first prompt>": only the last part tells it apart
+    fork_of, _, own = name.partition(" ⑂ ")
+    name = f"⑂ {own}" if own else name
     name = f"{host}:{name}" if host else name
     kind = str(s.get("kind") or "")
     waiting = str(s.get("waitingFor") or "")
     word, style = ATTENTION.get(status, (status, "red"))
+    # a background job nobody watches waits on no one until it is attached again
+    if s.get("unwatched") and status == "idle":
+        word, style = "detached", "dim"
     label = row(
         ("● ", style),
         (f"{clip(name, 24):<25}", "bold"),
@@ -319,18 +325,31 @@ def live_item(s: dict, *, host: str = "") -> Item:
         "started": s.get("startedAt") or 0,
         "kind": kind,
         "host": host,
+        "job": s.get("jobId") or "",
+        "fork_of": fork_of if own else "",
+        "unwatched": bool(s.get("unwatched")),
+        # the session whose terminal shows this one, for its recorded window
+        "terminal": viewer or sid,
         "live": True,
     }
     return item
 
 
+def live_items(records: list[dict], *, host: str = "") -> list[Item]:
+    """Rows for live records; a terminal whose session went to the background lists as that job."""
+    jobs = {s.get("jobId") for s in records} - {None}
+    viewers = {s["parkedJobId"]: s["sessionId"] for s in records if s.get("parkedJobId") in jobs}
+    return [
+        live_item(s, host=host, viewer=viewers.get(s.get("jobId"), ""))
+        for s in records
+        if s.get("parkedJobId") not in jobs
+    ]
+
+
 def scan_live(*, show_all: bool) -> list[Item]:
+    records = [read_json(f) for f in (CLAUDE_DIR / "sessions").glob("*.json")]
     sessions = []
-    for f in (CLAUDE_DIR / "sessions").glob("*.json"):
-        s = read_json(f)
-        if not alive(s.get("pid")) or "sessionId" not in s:
-            continue
-        item = live_item(s)
+    for item in live_items([s for s in records if alive(s.get("pid")) and "sessionId" in s]):
         item.info = {**transcript_meta(item.path), **item.info}
         base = item.path.with_suffix("")
         item.children = scan_subagents(base, show_all=show_all) + scan_workflows(
@@ -387,6 +406,8 @@ def scan_recent(live: set[str]) -> list[Item]:
         meta = transcript_meta(f)
         cwd = meta.get("cwd", "")
         title = meta.get("customTitle") or meta.get("aiTitle") or meta.get("lastPrompt") or f.stem
+        _, _, own = title.partition(" ⑂ ")
+        title = f"⑂ {own}" if own else title
         label = row(
             ("○ ", "dim"),
             (f"{clip(title, 34):<35}", ""),
@@ -407,24 +428,25 @@ def scan_recent(live: set[str]) -> list[Item]:
 
 
 # the live view puts what needs you first, longest waiting on top
-URGENCY = {"waiting": 0, "idle": 1, "busy": 2}
+URGENCY = {"blocked": 0, "your turn": 1, "working": 2}
 
 
 def scan(
     *, show_all: bool, query: str, live_only: bool, remote: dict[str, list[dict] | None]
 ) -> list[Item]:
     live = scan_live(show_all=show_all)
-    live += [live_item(r, host=host) for host, records in remote.items() for r in records or []]
+    live += [i for host, records in remote.items() for i in live_items(records or [], host=host)]
     live.sort(key=lambda i: i.info["started"])
     down = " ".join(host for host, records in remote.items() if records is None)
     sections = [("live", "live", "bold green", live)]
     if live_only:
-        live.sort(key=lambda i: (URGENCY.get(i.info["status"], 3), i.info["since"]))
+        live.sort(key=lambda i: (URGENCY.get(i.info["attention"], 3), i.info["since"]))
         for item in live:
             item.children = []
     else:
-        recent = scan_recent({i.info["sid"] for i in live})
-        sections.append(("recent", "recent", "bold", recent))
+        # a terminal showing a background job is that job, not a finished session
+        running = {i.info["sid"] for i in live} | {i.info["terminal"] for i in live}
+        sections.append(("recent", "recent", "bold", scan_recent(running)))
     terms = query.casefold().split()
     groups = []
     for key, name, style, sessions in sections:
@@ -974,17 +996,21 @@ class Viewer(Vertical):
         if it is None:
             return
         left = Text(it.info.get("title", ""), "bold")
-        if self.transcript and self.transcript.ai_title not in ("", it.info.get("title")):
-            left.append(f"  {self.transcript.ai_title}", "italic")
+        ai_title = self.transcript.ai_title if self.transcript else ""
+        # a fork's AI title is its whole fork name, already shown as name and parent
+        if ai_title not in ("", it.info.get("title")) and " ⑂ " not in ai_title:
+            left.append(f"  {ai_title}", "italic")
         facts = []
         match it.kind:
             case "session":
                 state = it.info.get("attention") or it.info.get("status", "")
                 if waiting := it.info.get("waiting_for"):
                     state += f" on {waiting}"
+                fork_of = it.info.get("fork_of")
                 facts += [
                     state,
                     it.info.get("kind", ""),
+                    f"fork of {clip(fork_of, 40)}" if fork_of else "",
                     it.info.get("host", ""),
                     tilde(it.info.get("cwd", "")),
                 ]
@@ -1127,7 +1153,8 @@ class Cctop(App):
             case "resume('fresh')":
                 return warm is not None and warm <= 0
             case "terminal":
-                return bool(session and session.info.get("live") and not session.info.get("host"))
+                i = session.info if session else {}
+                return bool(i.get("live") and not i.get("host") and not i.get("unwatched"))
             case "follow" | "mode":
                 return viewer.transcript is not None
             case "fullscreen":
@@ -1394,11 +1421,17 @@ class Cctop(App):
         if item is None:
             return
         # notify.sh records the niri window each session was last prompted from
-        record = RUNTIME / f"claude-window-{item.info['sid']}"
+        record = RUNTIME / f"claude-window-{item.info.get('terminal') or item.info['sid']}"
         if not item.info.get("live"):
             self.notify("that session is not running", severity="warning")
         elif host := item.info.get("host"):
             self.notify(f"that session runs on {host}", severity="warning")
+        elif item.info.get("unwatched"):
+            job = item.info.get("job")
+            self.notify(
+                f"no terminal shows it: claude attach {job} opens it, claude stop {job} ends it",
+                severity="warning",
+            )
         elif not record.exists():
             self.notify("no window recorded for that session", severity="warning")
         else:
