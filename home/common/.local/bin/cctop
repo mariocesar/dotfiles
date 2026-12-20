@@ -233,6 +233,9 @@ META_BYTES = 256_000
 META_LINE = re.compile(rb'^\{"type":"(?:custom-title|ai-title|last-prompt)"')
 CWD = re.compile(rb'"cwd":"((?:[^"\\]|\\.)*)"')
 MODEL = re.compile(rb'"model":"(claude-[^"]+)"')
+# a fork copies its parent's records, first message id included, under its own timestamps
+FIRST_UUID = re.compile(rb'"uuid":"([0-9a-f-]{36})"')
+FIRST_TS = re.compile(rb'"timestamp":"([^"]+)"')
 
 _meta_cache: dict[Path, tuple[tuple[int, float], dict]] = {}
 _children_cache: dict[Path, tuple[float, list[Item]]] = {}
@@ -258,6 +261,8 @@ def transcript_meta(path: Path) -> dict:
         meta["cwd"] = json.loads(b'"' + m.group(1) + b'"')
     if models := MODEL.findall(tail) or MODEL.findall(head):
         meta["model"] = models[-1].decode()
+    if (first := FIRST_UUID.search(head)) and (opened := FIRST_TS.search(head)):
+        meta["family"], meta["opened"] = first.group(1).decode(), opened.group(1).decode()
     for raw in (head + b"\n" + tail).splitlines():
         if not META_LINE.match(raw):
             continue
@@ -427,6 +432,23 @@ def scan_recent(live: set[str]) -> list[Item]:
     return items
 
 
+def nest_forks(items: list[Item]) -> list[Item]:
+    """Lists each fork under the first-opened session of its family, the one it was forked from."""
+    parents: dict[str, Item] = {}
+    forks = set()
+    for item in sorted(items, key=lambda i: i.info.get("opened") or "~"):
+        family = item.info.get("family")
+        if not family:
+            continue
+        if parent := parents.get(family):
+            # a new list: a finished session's children are cached
+            parent.children = [*parent.children, item]
+            forks.add(item.key)
+        else:
+            parents[family] = item
+    return [i for i in items if i.key not in forks]
+
+
 # the live view puts what needs you first, longest waiting on top
 URGENCY = {"blocked": 0, "your turn": 1, "working": 2}
 
@@ -449,13 +471,16 @@ def scan(
         sections.append(("recent", "recent", "bold", scan_recent(running)))
     terms = query.casefold().split()
     groups = []
-    for key, name, style, sessions in sections:
+    for key, name, style, listed in sections:
+        sessions = listed if live_only else nest_forks(listed)
         shown = [s for s in sessions if all(t in search_text(s) for t in terms)]
-        count = f"{len(shown)}" if not terms else f"{len(shown)}/{len(sessions)}"
+        rows = [s for s in walk(shown) if s.kind == "session"]
+        total = sum(s.kind == "session" for s in walk(sessions))
+        count = f"{len(rows)}" if not terms else f"{len(rows)}/{total}"
         label = row((name.upper(), style), (f"  {count}", "dim"))
         if key == "live" and down:
             label.append(f"  {down} unreachable", "red")
-        groups.append(Item(f"G:{key}", "group", label, CLAUDE_DIR, {"total": len(sessions)}, shown))
+        groups.append(Item(f"G:{key}", "group", label, CLAUDE_DIR, {"total": total}, shown))
     return groups
 
 
