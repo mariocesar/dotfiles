@@ -23,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import time
 
 from rich.console import RenderableType
@@ -894,6 +895,7 @@ class Cctop(App):
         Binding("a", "all", "Show finished"),
         Binding("slash", "filter", "Filter"),
         Binding("r", "resume", "Resume"),
+        Binding("o", "terminal", "Open terminal"),
         Binding("ctrl+d", "page('down')", "Page", show=False),
         Binding("ctrl+u", "page('up')", "Page", show=False),
     ]
@@ -1033,19 +1035,50 @@ class Cctop(App):
     def on_input_submitted(self) -> None:
         self.sessions.focus()
 
-    def action_resume(self) -> None:
+    def cursor_session(self) -> Item | None:
         node = self.sessions.cursor_node
         while node and node.data and node.data.kind != "session":
             node = node.parent
-        if not node or not node.data:
+        return node.data if node else None
+
+    def action_resume(self) -> None:
+        item = self.cursor_session()
+        if item is None:
             return
-        info = node.data.info
+        info = item.info
         if info.get("live"):
             self.notify("that session is still running", severity="warning")
         elif not info.get("cwd"):
             self.notify("no working directory recorded for it", severity="error")
         else:
             self.exit((info["cwd"], info["sid"]))
+
+    def action_terminal(self) -> None:
+        item = self.cursor_session()
+        if item is None:
+            return
+        # notify.sh records the niri window each session was last prompted from
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")  # noqa: S108
+        record = runtime / f"claude-window-{item.info['sid']}"
+        if not item.info.get("live"):
+            self.notify("that session is not running", severity="warning")
+        elif not record.exists():
+            self.notify("no window recorded for that session", severity="warning")
+        else:
+            wid = int(record.read_text())
+            out = subprocess.run(
+                ["niri", "msg", "--json", "windows"],  # noqa: S607
+                capture_output=True,
+                check=True,
+                text=True,
+            ).stdout
+            if any(w["id"] == wid for w in json.loads(out)):
+                subprocess.run(  # noqa: S603
+                    ["niri", "msg", "action", "focus-window", "--id", str(wid)],  # noqa: S607
+                    check=True,
+                )
+            else:
+                self.notify("its window was closed", severity="warning")
 
     def action_follow(self) -> None:
         self.viewer.feed.follow = not self.viewer.feed.follow
