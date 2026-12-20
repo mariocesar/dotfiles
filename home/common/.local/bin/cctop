@@ -528,6 +528,80 @@ def script_meta(script: Path | None) -> str | None:
     return m.group(0) if m else None
 
 
+# ── fresh start ─────────────────────────────────────────────────────────────
+
+# the briefing travels as one argv string, which Linux caps at 128 KiB
+BRIEF_PROMPTS = 40
+BRIEF_COMMITS = 30
+
+
+def briefing(item: Item) -> str:  # noqa: C901
+    """First message of a new session that continues an old one without re-reading its context."""
+    prompts: list[str] = []
+    reply, first, last = "", "", ""
+    for raw in item.path.read_bytes().splitlines():
+        if not WANTED.search(raw):
+            continue
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        if rec.get("isMeta") or rec.get("isSidechain"):
+            continue
+        first = first or rec.get("timestamp", "")
+        last = rec.get("timestamp") or last
+        content = (rec.get("message") or {}).get("content")
+        blocks = [content] if isinstance(content, str) else content or []
+        texts = [b if isinstance(b, str) else b.get("text", "") for b in blocks]
+        texts = [t.strip() for t in texts if isinstance(t, str) and t.strip()]
+        if rec.get("type") == "assistant" and texts:
+            reply = "\n".join(texts)
+        elif rec.get("type") == "user":
+            for s in texts:
+                if (cmd := tag(s, "command-name")) is not None:
+                    prompts.append(f"{cmd} {tag(s, 'command-args') or ''}".strip())
+                elif not s.startswith(("<", "[Request interrupted")):
+                    prompts.append(s)
+    cwd = item.info["cwd"]
+    log = subprocess.run(  # noqa: S603
+        ["git", "-C", cwd, "log", "--all", f"--since={first}", f"--until={last}", "--format=%h %s"],  # noqa: S607
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    commits = log.stdout.splitlines() if log.returncode == 0 else []
+
+    def local(ts: str) -> str:
+        return datetime.fromisoformat(ts).astimezone().strftime("%Y-%m-%d %H:%M")
+
+    out = [
+        "I'm continuing an earlier Claude Code session in a fresh one, "
+        "so its context isn't re-read.",
+        "",
+        f"Session: {item.info.get('title')}",
+        f"Directory: {cwd}",
+        f"Ran: {local(first)} to {local(last)}" if first else "",
+        f"Transcript, JSONL with one record per line: {item.path}",
+        "",
+        "My prompts in it, in order:",
+    ]
+    if len(prompts) > BRIEF_PROMPTS:
+        out.append(f"(the first {len(prompts) - BRIEF_PROMPTS} are left out)")
+    out += [f"{n}. {clip(p, 500)}" for n, p in enumerate(prompts[-BRIEF_PROMPTS:], 1)]
+    if commits:
+        out += ["", "Commits in this directory while it ran:", *commits[:BRIEF_COMMITS]]
+    out += [
+        "",
+        "Its last reply:",
+        clip(reply, 1500),
+        "",
+        "Look things up in the transcript only when you need them, with rg or a short script "
+        "rather than reading it whole. Don't act on this yet: say in one line that you have "
+        "the context, then wait for my next instruction.",
+    ]
+    return "\n".join(out)
+
+
 # ── widgets ─────────────────────────────────────────────────────────────────
 
 
@@ -844,7 +918,7 @@ class Viewer(Vertical):
             else:
                 left.append(
                     f"cache cold, last reply {age(t.replied)} ago: "
-                    f"resuming re-reads {kilo(t.context)}",
+                    f"resuming re-reads {kilo(t.context)}, n starts fresh",
                     "yellow",
                 )
         follow = self.feed.follow
@@ -919,6 +993,7 @@ class Cctop(App):
         Binding("slash", "filter", "Filter"),
         Binding("r", "resume", "Resume"),
         Binding("R", "resume('window')", "Resume in new window"),
+        Binding("n", "resume('fresh')", "Start fresh"),
         Binding("o", "terminal", "Open terminal"),
         Binding("ctrl+d", "page('down')", "Page", show=False),
         Binding("ctrl+u", "page('up')", "Page", show=False),
@@ -1082,17 +1157,23 @@ class Cctop(App):
         elif where == "here":
             self.exit((cwd, info["sid"]))
         else:
+            title = clip(info["title"], 40)
+            if where == "fresh":
+                args = ["--name", f"{title} (fresh)", briefing(item)]
+            else:
+                args = ["--resume", info["sid"]]
             done = subprocess.run(  # noqa: S603
-                ["ghostty", "+new-window", f"--working-directory={cwd}"]  # noqa: S607
-                + ["-e", "claude", "--resume", info["sid"]],
+                ["ghostty", "+new-window", f"--working-directory={cwd}", "-e", "claude", *args],  # noqa: S607
                 capture_output=True,
                 check=False,
                 text=True,
             )
             if done.returncode:
                 self.notify(done.stderr.strip() or "ghostty opened no window", severity="error")
+            elif where == "fresh":
+                self.notify(f"starting {title} fresh in a new window")
             else:
-                self.notify(f"resuming {clip(info['title'], 40)} in a new window")
+                self.notify(f"resuming {title} in a new window")
 
     def action_terminal(self) -> None:
         item = self.cursor_session()
