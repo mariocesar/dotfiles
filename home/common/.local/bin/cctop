@@ -638,6 +638,8 @@ class Transcript:
         self.model = ""
         self.context = 0
         self.ai_title = ""
+        self.replied = 0.0
+        self.cache_ttl = 300
 
     def read(self) -> list[dict] | None:
         """New renderable records, or None when the file was replaced and must be redrawn."""
@@ -692,6 +694,14 @@ class Transcript:
                 usage.get(k) or 0
                 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
             )
+            # each request renews the cache's lifetime, which only a write reports
+            written = usage.get("cache_creation") or {}
+            if written.get("ephemeral_1h_input_tokens"):
+                self.cache_ttl = 3600
+            elif written.get("ephemeral_5m_input_tokens"):
+                self.cache_ttl = 300
+            if ts := rec.get("timestamp"):
+                self.replied = datetime.fromisoformat(ts).timestamp()
         return True
 
 
@@ -798,7 +808,7 @@ class Viewer(Vertical):
             )
             yield from render_value(e.get("result"))
 
-    def update_info(self) -> None:
+    def update_info(self) -> None:  # noqa: C901
         it = self.item
         if it is None:
             return
@@ -824,6 +834,20 @@ class Viewer(Vertical):
                 facts.append(f"ctx {kilo(t.context)}")
         left.append("\n")
         left.append("  ·  ".join(f for f in facts if f and f != "-"), "dim")
+        t = self.transcript
+        if it.kind == "session" and not it.info.get("live") and t and t.replied:
+            warm = t.replied + t.cache_ttl - time.time()
+            left.append("\n")
+            if warm > 0:
+                left.append(
+                    f"cache warm for {int(warm // 60) + 1}m: r or R resumes cheaply", "green"
+                )
+            else:
+                left.append(
+                    f"cache cold, last reply {age(t.replied)} ago: "
+                    f"resuming re-reads {kilo(t.context)}",
+                    "yellow",
+                )
         follow = self.feed.follow
         right = Text.assemble(
             ("● FOLLOW" if follow else "‖ PAUSED", "bold green" if follow else "bold yellow"),
