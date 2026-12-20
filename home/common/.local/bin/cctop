@@ -30,6 +30,7 @@ import time
 from rich.console import RenderableType
 from rich.markdown import Markdown
 from rich.padding import Padding
+from rich.style import Style
 from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
@@ -236,6 +237,10 @@ MODEL = re.compile(rb'"model":"(claude-[^"]+)"')
 # a fork copies its parent's records, first message id included, under its own timestamps
 FIRST_UUID = re.compile(rb'"uuid":"([0-9a-f-]{36})"')
 FIRST_TS = re.compile(rb'"timestamp":"([^"]+)"')
+USAGE = re.compile(
+    rb'"usage":\{"input_tokens":(\d+),"cache_creation_input_tokens":(\d+),'
+    rb'"cache_read_input_tokens":(\d+)'
+)
 
 _meta_cache: dict[Path, tuple[tuple[int, float], dict]] = {}
 _children_cache: dict[Path, tuple[float, list[Item]]] = {}
@@ -261,6 +266,8 @@ def transcript_meta(path: Path) -> dict:
         meta["cwd"] = json.loads(b'"' + m.group(1) + b'"')
     if models := MODEL.findall(tail) or MODEL.findall(head):
         meta["model"] = models[-1].decode()
+    if usages := USAGE.findall(tail) or USAGE.findall(head):
+        meta["context"] = sum(int(n) for n in usages[-1])
     if (first := FIRST_UUID.search(head)) and (opened := FIRST_TS.search(head)):
         meta["family"], meta["opened"] = first.group(1).decode(), opened.group(1).decode()
     for raw in (head + b"\n" + tail).splitlines():
@@ -325,6 +332,7 @@ def live_item(s: dict, *, host: str = "", viewer: str = "") -> Item:
         "cwd": cwd,
         "status": status,
         "attention": word,
+        "style": style,
         "waiting_for": waiting,
         "since": updated,
         "started": s.get("startedAt") or 0,
@@ -475,6 +483,17 @@ def scan(
         sessions = listed if live_only else nest_forks(listed)
         shown = [s for s in sessions if all(t in search_text(s) for t in terms)]
         rows = [s for s in walk(shown) if s.kind == "session"]
+        for s in rows:
+            model = str(s.info.get("model", "")).removeprefix("claude-")
+            s.info["usage"] = f"{model} {kilo(s.info['context'])}" if "context" in s.info else model
+        # a wide panel aligns each group's columns to its longest values
+        longest = {
+            "name": min(WIDE_NAME_MAX, max((len(s.info["title"]) for s in rows), default=0)),
+            "dir": max((len(tilde(s.info.get("cwd", ""))) for s in rows), default=0),
+            "usage": max((len(s.info["usage"]) for s in rows), default=0),
+        }
+        for s in rows:
+            s.info["longest"] = longest
         total = sum(s.kind == "session" for s in walk(sessions))
         count = f"{len(rows)}" if not terms else f"{len(rows)}/{total}"
         label = row((name.upper(), style), (f"  {count}", "dim"))
@@ -728,11 +747,97 @@ def briefing(item: Item) -> str:  # noqa: C901
 # ── widgets ─────────────────────────────────────────────────────────────────
 
 
+WIDE_NAME_MAX = 40
+WIDE_DIR_MAX = 32
+NOTE_MIN = 20  # the narrowest last prompt worth a column
+
+
+def wide_row(item: Item, room: int, indent: int) -> Text | None:  # noqa: C901
+    """Its row for more room than the narrow one takes: whole name, folder, prompt, model.
+
+    room counts from where its group's top rows start, indent is how much deeper it starts.
+    """
+    i = item.info
+    if not (longest := i.get("longest")):
+        return None
+    if live := i.get("live"):
+        kind = "" if i["kind"] == "interactive" else i["kind"]
+        lead, name_style, name_w, dir_w, gap = ("● ", i["style"]), "bold", 25, 0, 2
+        fixed = [(f"{i['attention']:<10}", i["style"]), (f"{kind:<4}", "dim")]
+        fixed.append((f"{age(i['since']):<5}", "dim"))
+        waiting = i["waiting_for"]
+        note, note_style = (waiting, i["style"]) if waiting else (i.get("lastPrompt", ""), "")
+    else:
+        lead, name_style, name_w, dir_w, gap = ("○ ", "dim"), "", 35, 15, 1
+        fixed = [(f"{age(i['mtime']):<5}", "dim")]
+        prompt = i.get("lastPrompt", "")
+        note, note_style = ("" if prompt == i["title"] else prompt), ""
+    spare = room - 2 - name_w - dir_w - sum(len(t) for t, _ in fixed)
+    if spare <= 0:
+        return None
+    # the room goes first to the whole name, then the folder, the prompt, model and context
+    grow = min(spare, max(0, longest["name"] + 1 - name_w))
+    name_w, spare = name_w + grow, spare - grow
+    want = max(0, min(longest["dir"], WIDE_DIR_MAX) + gap - dir_w)
+    if dir_w or min(spare, want) >= min(want, 12):
+        grow = min(spare, want)
+        dir_w, spare = dir_w + grow, spare - grow
+    usage_w = longest["usage"] + 2 if spare >= longest["usage"] + 2 + NOTE_MIN else 0
+    spare -= usage_w
+    cwd, fits = tilde(i.get("cwd", "")), dir_w - gap
+    folder = cwd if len(cwd) <= fits else "…" + cwd[len(cwd) - fits + 1 :]
+    # a nested row gives its extra indent back from its name, so the columns line up
+    name_w -= indent
+    cells = [lead, (f"{clip(i['title'], name_w - 1):<{name_w}}", name_style)]
+    if live:
+        cells += [*fixed, (f"{folder:<{dir_w}}", "dim")] if dir_w else fixed
+    else:
+        cells += [(f"{folder:<{dir_w}}", "dim"), *fixed]
+    if usage_w:
+        cells.append((f"{i['usage']:<{usage_w}}", "dim"))
+    if note and spare >= (8 if note_style else NOTE_MIN):
+        cells.append((clip(note, spare), note_style))
+    return row(*cells)
+
+
 class SessionTree(Tree[Item]):
     BINDINGS = [
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
     ]
+    lit = False  # blocked sessions blink
+
+    def on_mount(self) -> None:
+        self.set_interval(0.5, self.blink)
+
+    def blink(self) -> None:
+        self.lit = not self.lit
+        nodes = list(self.root.children)
+        while nodes:
+            node = nodes.pop()
+            nodes += node.children
+            if node.data and node.data.info.get("status") == "waiting":
+                node.refresh()
+
+    def render_label(self, node: TreeNode[Item], base_style: Style, style: Style) -> Text:
+        text = super().render_label(node, base_style, style)
+        item = node.data
+        if not item or item.kind != "session":
+            return text
+        depth, up = 0, node.parent
+        while up:
+            depth, up = depth + 1, up.parent
+        # a group's top rows sit under it, under the hidden root
+        indent = (depth - 2) * self.guide_depth
+        icon = 2 if node.allow_expand else 0
+        room = self.scrollable_content_region.width - 2 * self.guide_depth - icon
+        if wide := wide_row(item, room, indent):
+            wide.stylize(style)
+            text = text[:icon]
+            text.append_text(wide)
+        if self.lit and item.info.get("status") == "waiting":
+            text.stylize("reverse", icon)
+        return text
 
 
 WIDTH_FILE = Path.home() / ".local/state/cctop/list-width"
@@ -1162,7 +1267,6 @@ class Cctop(App):
         self.query_text = ""
         self._pending: Timer | None = None
         self._offered: tuple[str, ...] = ()
-        self._lit = False
         self.list_width = int(WIDTH_FILE.read_text()) if WIDTH_FILE.exists() else 0
 
     def get_default_screen(self) -> Screen:
@@ -1279,7 +1383,6 @@ class Cctop(App):
             # node lines exist only after the first layout
             self.call_after_refresh(self.sessions.move_cursor, first)
         self.set_interval(2, self.refresh_tree)
-        self.set_interval(0.5, self.blink)
         self.set_interval(0.5, self.viewer.poll)
         # daemon threads, so an ssh still waiting on a host never holds up quitting
         for host in self.hosts:
@@ -1309,16 +1412,6 @@ class Cctop(App):
             if match:
                 self.viewer.update_item(match)
         self.refresh_footer()
-
-    def blink(self) -> None:
-        self._lit = not self._lit
-        for group in self.sessions.root.children:
-            for node in group.children:
-                if node.data and node.data.info.get("status") == "waiting":
-                    label = node.data.label.copy()
-                    if self._lit:
-                        label.stylize("reverse")
-                    node.set_label(label)
 
     def sync(self, parent: TreeNode[Item], items: list[Item]) -> None:
         cursor = self.sessions.cursor_node
