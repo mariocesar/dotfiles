@@ -7,30 +7,44 @@ session=$(printf '%s' "$event" | jq -r '.session_id')
 windowfile="${XDG_RUNTIME_DIR:-/tmp}/claude-window-$session"
 idfile="${XDG_RUNTIME_DIR:-/tmp}/claude-notification-$session"
 pidfile="${XDG_RUNTIME_DIR:-/tmp}/claude-notification-$session.pid"
+stoppedfile="${XDG_RUNTIME_DIR:-/tmp}/claude-stopped-$session"
 
 hook=$(printf '%s' "$event" | jq -r '.hook_event_name')
 
 if [ "$hook" = SessionEnd ]; then
     [ -f "$pidfile" ] && pkill -P "$(cat "$pidfile")" -x notify-send || true
-    rm -f "$windowfile" "$idfile" "$pidfile"
+    rm -f "$windowfile" "$idfile" "$pidfile" "$stoppedfile"
     exit 0
 fi
 
 # Ghostty is single-instance, so the window can't be found by pid; remember the one focused when the session starts or a prompt is sent.
-if [ "$hook" != Notification ]; then
+if [ "$hook" = SessionStart ] || [ "$hook" = UserPromptSubmit ]; then
+    rm -f "$stoppedfile"
     [ -n "${NIRI_SOCKET:-}" ] && niri msg --json focused-window | jq -r '.id // empty' > "$windowfile"
     exit 0
 fi
 
 project=$(printf '%s' "$event" | jq -r '.cwd | split("/") | last')
-message=$(printf '%s' "$event" | jq -r '.message')
 window=$(cat "$windowfile" 2>/dev/null || true)
 
-# Prompts that block Claude stay on screen until handled.
-case $(printf '%s' "$event" | jq -r '.notification_type') in
-    permission_prompt|worker_permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input) urgency=critical ;;
-    *) urgency=normal ;;
-esac
+if [ "$hook" = Stop ]; then
+    # Its window in front means the reply is already seen; the idle notification 60 s later stays as the fallback.
+    if [ -n "$window" ] && [ -n "${NIRI_SOCKET:-}" ] &&
+        [ "$(niri msg --json focused-window | jq -r '.id // empty')" = "$window" ]; then
+        exit 0
+    fi
+    : > "$stoppedfile"
+    message=Finished
+    urgency=normal
+else
+    message=$(printf '%s' "$event" | jq -r '.message')
+    # Prompts that block Claude stay on screen until handled; the idle one only repeats a Stop already shown.
+    case $(printf '%s' "$event" | jq -r '.notification_type') in
+        idle_prompt) [ ! -f "$stoppedfile" ] || exit 0; urgency=normal ;;
+        permission_prompt|worker_permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input) urgency=critical ;;
+        *) urgency=normal ;;
+    esac
+fi
 
 # Reusing the session's notification id replaces its previous one instead of stacking.
 id=$(cat "$idfile" 2>/dev/null || echo 0)

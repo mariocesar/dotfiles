@@ -10,6 +10,17 @@
       ]
     }
   ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.claude/hooks/notify.sh",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
   "SessionStart": [
     {
       "matcher": "startup|resume|clear",
