@@ -117,7 +117,7 @@ a tradeoff, a footgun, a non-obvious unit. Do not:
 - restate what the setting or code already says
 - enumerate a tool's option values or explain the ones not chosen — that is
   `--help`'s job
-- write multi-line rationale; that belongs in the commit message
+- write multi-line rationale; the why goes in the one-line commit subject
 
 Same for code: no docstring on an obvious function, no narrating the next
 statement in prose.

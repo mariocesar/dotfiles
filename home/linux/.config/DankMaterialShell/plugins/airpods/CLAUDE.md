@@ -12,7 +12,7 @@ looking at `pactl`.
 
 `install.py` symlinks this directory to
 `~/.config/DankMaterialShell/plugins/airpods`, so edits here are already live.
-Only a **new file** needs an `install.py` run — `AirpodsWidget.qml` will, once.
+Only a **new file** needs an `install.py` run.
 
 QML failures are silent; the widget just doesn't appear. The shell runs under
 `dms.service` — never start another DMS `qs`. To see why:

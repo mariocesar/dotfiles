@@ -3,7 +3,7 @@ name: audit
 description: Read-only health audit of this machine — Arch/CachyOS + niri on Linux, MacBook Pro on macOS — plus the Neovim and Claude Code setups on both — returning a ranked list of issues to work on. Detects the OS and runs the matching checks.
 argument-hint: "[window, e.g. -3d on Linux or 3d on macOS]"
 disable-model-invocation: true
-allowed-tools: Bash(uname:*), Bash(journalctl:*), Bash(systemctl:*), Bash(coredumpctl:*), Bash(systemd-analyze:*), Bash(jq:*), Bash(sensors:*), Bash(pacdiff -o), Bash(checkupdates), Bash(fwupdmgr get-updates:*), Bash(df:*), Bash(free:*), Bash(ss:*), Bash(/usr/bin/log:*), Bash(launchctl:*), Bash(last:*), Bash(nvram -p), Bash(pmset -g:*), Bash(system_profiler:*), Bash(softwareupdate --list), Bash(brew doctor), Bash(brew outdated), Bash(brew leaves), Bash(brew missing), Bash(brew cleanup -s --dry-run), Bash(pkgsync -n), Bash(sysupgrade -n), Bash(du:*), Bash(find:*), Bash(mdfind:*), Bash(mdutil -s:*), Bash(vm_stat), Bash(memory_pressure), Bash(sysctl:*), Bash(uptime), Bash(lsof:*), Bash(ps:*), Bash(ls:*), Bash(test:*), Bash(plutil -extract:*), Bash(pkgutil --pkgs:*), Bash(tmutil listlocalsnapshots:*), Bash(docker system df), Bash(docker ps:*), Bash(quickshell --private-check-compat), Bash(spctl --status), Bash(osascript:*), Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate), Bash(nvim --version), Bash(nvim --headless:*), Bash(mktemp:*), Bash(git -C:*), Bash(grep:*), Bash(sort:*), Bash(wc:*), Bash(which -a claude), Bash(claude --version), Bash(claude mcp list), Bash(npm ls -g:*), Bash(cat /sys/class/net/enp3s0/speed), Bash(ip -s link show:*), Bash(ip -6 addr show:*), Bash(ping -c10 -q 192.168.1.1), Bash(nmcli radio wifi), Bash(nmcli -g DHCP4.OPTION device show:*), Bash(tailscale status:*), Bash(pgrep -c notify-send)
+allowed-tools: Bash(uname:*), Bash(journalctl:*), Bash(systemctl --failed:*), Bash(systemctl --user --failed:*), Bash(systemctl list-timers:*), Bash(systemctl --user list-timers:*), Bash(systemctl is-active:*), Bash(coredumpctl:*), Bash(systemd-analyze:*), Bash(jq:*), Bash(sensors:*), Bash(pacdiff -o), Bash(checkupdates), Bash(fwupdmgr get-updates:*), Bash(df:*), Bash(free:*), Bash(ss:*), Bash(/usr/bin/log:*), Bash(launchctl list:*), Bash(last:*), Bash(nvram -p), Bash(pmset -g:*), Bash(system_profiler:*), Bash(softwareupdate --list), Bash(brew doctor), Bash(brew outdated), Bash(brew leaves), Bash(brew missing), Bash(brew cleanup -s --dry-run), Bash(pkgsync -n), Bash(sysupgrade -n), Bash(du:*), Bash(find:*), Bash(mdfind:*), Bash(mdutil -s:*), Bash(vm_stat), Bash(memory_pressure), Bash(sysctl vm.swapusage), Bash(uptime), Bash(lsof:*), Bash(ps:*), Bash(ls:*), Bash(test:*), Bash(plutil -extract:*), Bash(pkgutil --pkgs:*), Bash(tmutil listlocalsnapshots:*), Bash(docker system df), Bash(docker ps:*), Bash(quickshell --private-check-compat), Bash(spctl --status), Bash(osascript:*), Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate), Bash(nvim --version), Bash(nvim --headless:*), Bash(mktemp:*), Bash(git -C:*), Bash(grep:*), Bash(sort:*), Bash(wc:*), Bash(which -a claude), Bash(claude --version), Bash(claude mcp list), Bash(npm ls -g:*), Bash(cat /sys/class/net/enp3s0/speed), Bash(ip -s link show:*), Bash(ip -6 addr show:*), Bash(ping -c10 -q 192.168.1.1), Bash(nmcli radio wifi), Bash(nmcli -g DHCP4.OPTION device show:*), Bash(tailscale status:*), Bash(pgrep -c notify-send)
 ---
 
 # /audit
@@ -335,10 +335,10 @@ by `home/common/.claude/hooks.json` and merged in by
   `~/.local/bin/claude` into `~/.local/share/claude/versions/`. A second real
   binary (e.g. `npm ls -g @anthropic-ai/claude-code` lists one) is a finding;
   the same path printed twice is not.
-- Model pins: `jq '.model, .env' ~/.claude/settings.json`. A `model` or
-  `CLAUDE_CODE_SUBAGENT_MODEL` naming an older model than the latest of its
-  family (the Environment section of your system prompt lists them) is a
-  finding: tier 3, cheap.
+- Model pins: `jq '.model, .env.CLAUDE_CODE_SUBAGENT_MODEL'
+  ~/.claude/settings.json`. A `model` or `CLAUDE_CODE_SUBAGENT_MODEL` naming an
+  older model than the latest of its family (the Environment section of your
+  system prompt lists them) is a finding: tier 3, cheap.
 - Settings integrity: `jq empty ~/.claude/settings.json` must pass, and `jq -e
   --slurpfile h ~/.claude/hooks.json '.hooks == $h[0]' ~/.claude/settings.json`
   must print `true`; `false` means hooks drifted from the repo and `install.py`

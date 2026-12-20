@@ -1,6 +1,6 @@
 ---
 name: eli5
-description: Explain a topic, file, doc, or question in the simplest possible terms and publish the explanation as a picture-first HTML Artifact — diagrams and short labels carrying the meaning, almost no paragraphs. Invoked as `/eli5 <topic or question>`, but also trigger on plain-language asks like "explain like I'm five", "explain like I know nothing about this", "ELI5 this", "dumb this down for me", "explain this simply", or "make this easy to understand" — even when the user doesn't type the slash command. Works on anything: a file or doc in the current project, a concept, a technology, how something works, or a plan/status the user just discussed. Also trigger on follow-ups that go deeper into one part of an earlier eli5 page, like "go deeper into X" or "/eli5 deeper into X".
+description: Explain a topic, file, doc, or question in the simplest possible terms and publish it as a picture-first HTML Artifact. Use for /eli5, for any request to explain something to a complete beginner or to make an explanation simpler, and for follow-ups that go deeper into one part of an earlier eli5 page.
 ---
 
 # ELI5
@@ -127,9 +127,7 @@ Publish the way the `pages` guide says, with:
 ## 7. Reply short
 
 The artifact is the explanation — don't repeat it in the chat. Reply with the
-link and two or three sentences at most: what metaphor you used and the 4–5
-sections you built. Do not re-explain the topic in prose after already
-explaining it visually.
+link and a short note: the metaphor you used and the sections you built.
 
 ## 8. Going deeper
 

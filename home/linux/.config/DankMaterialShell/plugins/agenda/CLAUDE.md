@@ -68,6 +68,6 @@ hence the 3 s settle timer before the re-fetch.
 so `grim -g "0,0 1920x64" bar.png` captures bar 0.
 
 **Ruff is only on `uvx`.** The repo's `ruff.toml` selects Bandit's
-`S603`/`S607`, which flag every argv-list `subprocess` call; the script and
-`install.py` both trip them at HEAD. Not suppressed here — that is a `ruff.toml`
-decision.
+`S603`/`S607`, which flag every argv-list `subprocess` call; the script trips
+them at HEAD, and `install.py` marks its own calls `# noqa`. Not suppressed
+here — that is a `ruff.toml` decision.
