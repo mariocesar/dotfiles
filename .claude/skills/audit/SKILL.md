@@ -3,7 +3,7 @@ name: audit
 description: Read-only health audit of this machine — Arch/CachyOS + niri on Linux, MacBook Pro on macOS — plus the Neovim and Claude Code setups on both — returning a ranked list of issues to work on. Detects the OS and runs the matching checks.
 argument-hint: "[window, e.g. -3d on Linux or 3d on macOS]"
 disable-model-invocation: true
-allowed-tools: Bash(uname:*), Bash(journalctl:*), Bash(systemctl:*), Bash(coredumpctl:*), Bash(systemd-analyze:*), Bash(jq:*), Bash(sensors:*), Bash(pacdiff -o), Bash(checkupdates), Bash(fwupdmgr get-updates:*), Bash(df:*), Bash(free:*), Bash(ss:*), Bash(/usr/bin/log:*), Bash(launchctl:*), Bash(last:*), Bash(nvram -p), Bash(pmset -g:*), Bash(system_profiler:*), Bash(softwareupdate --list), Bash(brew doctor), Bash(brew outdated), Bash(brew leaves), Bash(brew missing), Bash(brew cleanup -s --dry-run), Bash(pkgsync -n), Bash(sysupgrade -n), Bash(du:*), Bash(find:*), Bash(mdfind:*), Bash(mdutil -s:*), Bash(vm_stat), Bash(memory_pressure), Bash(sysctl:*), Bash(uptime), Bash(lsof:*), Bash(ps:*), Bash(ls:*), Bash(test:*), Bash(plutil -extract:*), Bash(pkgutil --pkgs:*), Bash(tmutil listlocalsnapshots:*), Bash(docker system df), Bash(docker ps:*), Bash(quickshell --private-check-compat), Bash(spctl --status), Bash(osascript:*), Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate), Bash(nvim --version), Bash(nvim --headless:*), Bash(mktemp:*), Bash(git -C:*), Bash(grep:*), Bash(sort:*), Bash(wc:*), Bash(which -a claude), Bash(claude --version), Bash(claude mcp list), Bash(npm ls -g:*)
+allowed-tools: Bash(uname:*), Bash(journalctl:*), Bash(systemctl:*), Bash(coredumpctl:*), Bash(systemd-analyze:*), Bash(jq:*), Bash(sensors:*), Bash(pacdiff -o), Bash(checkupdates), Bash(fwupdmgr get-updates:*), Bash(df:*), Bash(free:*), Bash(ss:*), Bash(/usr/bin/log:*), Bash(launchctl:*), Bash(last:*), Bash(nvram -p), Bash(pmset -g:*), Bash(system_profiler:*), Bash(softwareupdate --list), Bash(brew doctor), Bash(brew outdated), Bash(brew leaves), Bash(brew missing), Bash(brew cleanup -s --dry-run), Bash(pkgsync -n), Bash(sysupgrade -n), Bash(du:*), Bash(find:*), Bash(mdfind:*), Bash(mdutil -s:*), Bash(vm_stat), Bash(memory_pressure), Bash(sysctl:*), Bash(uptime), Bash(lsof:*), Bash(ps:*), Bash(ls:*), Bash(test:*), Bash(plutil -extract:*), Bash(pkgutil --pkgs:*), Bash(tmutil listlocalsnapshots:*), Bash(docker system df), Bash(docker ps:*), Bash(quickshell --private-check-compat), Bash(spctl --status), Bash(osascript:*), Bash(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate), Bash(nvim --version), Bash(nvim --headless:*), Bash(mktemp:*), Bash(git -C:*), Bash(grep:*), Bash(sort:*), Bash(wc:*), Bash(which -a claude), Bash(claude --version), Bash(claude mcp list), Bash(npm ls -g:*), Bash(cat /sys/class/net/enp3s0/speed), Bash(ip -s link show:*), Bash(ip -6 addr show:*), Bash(ping -c10 -q 192.168.1.1), Bash(nmcli radio wifi), Bash(nmcli -g DHCP4.OPTION device show:*), Bash(tailscale status:*), Bash(pgrep -c notify-send)
 ---
 
 # /audit
@@ -87,6 +87,24 @@ recent (still happening) or stale.
 - Exposure: `systemctl is-active ufw`; `ss -tulpn` for listeners not bound to
   loopback; `docker ps --format '{{.Names}} {{.Ports}}' | grep 0.0.0.0`, since
   Docker-published ports bypass UFW
+- Wired link: `cat /sys/class/net/enp3s0/speed` should be `1000`; `100` means a
+  bad cable or port. `ip -s link show enp3s0` should show no errors, and `ping
+  -c10 -q 192.168.1.1` should stay under 1 ms.
+- Wi-Fi radio: `nmcli radio wifi` should say `disabled` while tango is wired.
+  The AX211 shares its 2.4 GHz radio with Bluetooth, and NetworkManager scans an
+  idle card about every 7 minutes.
+- IPv6: `ip -6 addr show dev enp3s0 scope global` should print nothing. IPv6 is
+  off on purpose, in `99-local.conf` and the NetworkManager profile, because
+  the ISP's IPv6 route is about 2.5× slower than IPv4. An address there means
+  one of the two drifted.
+- Router drift: `domain_name_servers` in `nmcli -g DHCP4.OPTION device show
+  enp3s0` is what the router hands out: Quad9 `9.9.9.11 149.112.112.11` since
+  2026-12-20. If the ISP's resolvers are back, the router lost its settings,
+  likely through the ISP's TR-069 remote management. The lease renews about
+  every 12 h, so a router change shows up here only after that.
+- Tailscale: `tailscale status`. Each `# Health check` line is a finding. The
+  "systemd-resolved and NetworkManager are wired together incorrectly" line
+  comes from `/etc/resolv.conf` being a plain file, not the stub symlink.
 - Cruft: `find /var/log -maxdepth 1 -type f -mtime +90`
 
 ### 4. Rank
@@ -335,6 +353,11 @@ by `home/common/.claude/hooks.json` and merged in by
   (`notify.sh` pops a notification); read the scripts, and flag one on
   `PreToolUse`/`PostToolUse` that does network or heavy work, since it runs on
   every tool call.
+- Notification waiters: `pgrep -c notify-send` should not exceed `ls
+  $XDG_RUNTIME_DIR/claude-notification-*.pid | wc -l`, which is one `--wait`
+  per live session. More means `notify.sh` is leaking waiters again. A "waiting
+  for your input" that arrives about 60 s late is Claude's `idle_prompt` delay,
+  not a fault. The instant notification comes from the `Stop` hook.
 - Context size: `wc -l ~/.claude/CLAUDE.md CLAUDE.md` and the project memory
   `MEMORY.md`. A CLAUDE.md over ~200 lines, or task-specific prose that belongs
   in a skill, is tier 4. `MEMORY.md` loads every session, so a line pointing to
