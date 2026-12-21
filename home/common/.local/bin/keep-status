@@ -1,0 +1,21 @@
+#!/bin/sh
+# Save what Claude Code tells its status line, for cctop, and pass it on unchanged.
+#   "command": "~/.local/bin/keep-status | bash ~/.claude/statusline-command.sh"    in settings.json
+set -eu
+
+input=$(cat)
+printf '%s\n' "$input"
+exec >&-    # the status line draws now, without waiting for the rest
+
+# CONFIG_DIR/projects/PROJECT/SESSION.jsonl
+transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
+case $transcript in */projects/*/*.jsonl) ;; *) exit 0 ;; esac
+dir=${transcript%/projects/*}/keep-status
+file=$dir/$(basename "$transcript" .jsonl).json
+
+umask 077
+mkdir -p "$dir"
+# a week's limits have reset by then
+[ -e "$file" ] || find "$dir" -type f -mtime +7 -delete
+printf '%s\n' "$input" >"$file.tmp.$$"
+mv -f "$file.tmp.$$" "$file"
