@@ -35,6 +35,10 @@ including nothing, is report mode: change no file.
 
    An entry the repo can neither confirm nor deny (machine state, preferences,
    outside services) is kept. Missing evidence is not staleness.
+
+   A topic file with no line in `MEMORY.md` is *unlisted*: the user removes a
+   memory by deleting its index line, so the missing line is their decision,
+   not an oversight. Never give it a line again.
 3. **Consolidate.**
    - Merge duplicates into one file that keeps every fact and its why, and
      point `[[links]]` at the survivor.
@@ -46,11 +50,13 @@ including nothing, is report mode: change no file.
      `modified` timestamp. Without an anchor, unsure.
    - Remove what is stale or derivable only with evidence you can cite.
      Without it, leave the entry and list it under unsure.
+   - Delete the `.md` files phase 2 marked unlisted, not one a merge just made.
+     Their evidence is the missing line. Any other file stays.
    - Leave entries that are fine as they are. No rewording.
 4. **Re-index.** `MEMORY.md` ends as one line per topic file,
    `- [Title](file.md) — hook`, about 150 characters, with no content of its
-   own; detail moves to the topic file. Every file has a line and every line
-   has a file. Stay well under 200 lines and 25KB.
+   own; detail moves to the topic file. Every file that is left has a line and
+   every line has a file. Stay well under 200 lines and 25KB.
 
 ## Promotion
 
@@ -77,6 +83,7 @@ Short, with items numbered straight through so they can be answered by number:
 - **Kept**: count only.
 - **Merged**: which files into which.
 - **Removed**: the entry and the evidence.
+- **Unlisted**: `.md` files with no index line, which apply deletes.
 - **Unsure**: the entry and what would settle it.
 - **Proposed promotions**: the text and its destination.
 - **Counts**: `MEMORY.md` lines and bytes, and topic files, before and after.
