@@ -114,7 +114,9 @@ def line(ts: str, glyph: str, style: str, body: RenderableType = "", body_style:
     return grid
 
 
-def user_text(ts: str, text: str, *, chatter: bool, whole: bool) -> Iterator[RenderableType]:  # noqa: C901
+def user_text(  # noqa: C901
+    rec: dict, ts: str, text: str, *, chatter: bool, whole: bool
+) -> Iterator[RenderableType]:
     s = text.strip()
     if s.startswith(("<system-reminder>", "<local-command-caveat>")):
         return
@@ -125,8 +127,10 @@ def user_text(ts: str, text: str, *, chatter: bool, whole: bool) -> Iterator[Ren
     elif s.startswith("[Request interrupted"):
         yield line(ts, "✗", "red", s, "red")
     elif not chatter:
-        if is_prompt(s):
+        if is_prompt(rec, s):
             yield line(ts, "❯", "bold cyan", s, "cyan")
+    elif rec.get("isCompactSummary"):
+        yield line(ts, "⚑", "blue", s if whole else clip(s, 2000), "dim")
     elif "<bash-stdout>" in s or "<local-command-stdout>" in s:
         out = tag(s, "local-command-stdout") or tag(s, "bash-stdout") or ""
         err = tag(s, "bash-stderr") or ""
@@ -161,7 +165,7 @@ def render_block(rec: dict, b: dict, mode: str) -> Iterator[RenderableType]:  # 
     ts = hms(rec.get("timestamp"))
     match role, b.get("type"):
         case "user", "text":
-            yield from user_text(ts, b.get("text", ""), chatter=tools, whole=whole)
+            yield from user_text(rec, ts, b.get("text", ""), chatter=tools, whole=whole)
         case "user", "image":
             yield line(ts, "❯", "bold cyan", "[image]", "cyan")
         case "user", "tool_result" if b.get("is_error"):

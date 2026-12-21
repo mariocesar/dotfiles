@@ -434,7 +434,7 @@ def briefing(item: Item) -> str:  # noqa: C901
             for s in said:
                 if (cmd := tag(s, "command-name")) is not None:
                     prompts.append(f"{cmd} {tag(s, 'command-args') or ''}".strip())
-                elif is_prompt(s):
+                elif is_prompt(rec, s):
                     prompts.append(s)
     cwd = item.info["cwd"]
     log = subprocess.run(  # noqa: S603

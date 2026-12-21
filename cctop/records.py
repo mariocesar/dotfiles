@@ -177,8 +177,10 @@ def texts(rec: dict) -> list[str]:
     return [t.strip() for b in blocks(rec) if isinstance(t := b.get("text"), str) and t.strip()]
 
 
-def is_prompt(text: str) -> bool:
+def is_prompt(rec: dict, text: str) -> bool:
     """Typed by the owner: plain text, or a slash command, which arrives wrapped in tags."""
+    if rec.get("isCompactSummary"):
+        return False  # plain text too, but the agent wrote it
     return "<command-name>" in text or not text.startswith(("<", "[Request interrupted"))
 
 
@@ -367,7 +369,7 @@ class Totals:
                     continue
                 if rec.get("isMeta") or rec.get("isSidechain"):
                     continue
-                if any(is_prompt(t) for t in texts(rec)):
+                if any(is_prompt(rec, t) for t in texts(rec)):
                     self.prompts += 1
 
 
