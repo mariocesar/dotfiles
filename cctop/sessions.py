@@ -23,6 +23,7 @@ from .records import (
     texts,
     tilde,
     transcript_meta,
+    transcript_title,
 )
 
 
@@ -320,7 +321,7 @@ def scan_recent(live: set[str]) -> list[Item]:
     items = []
     for mt, f in sorted(files, reverse=True):
         meta = transcript_meta(f)
-        title = meta.get("customTitle") or meta.get("aiTitle") or meta.get("lastPrompt") or f.stem
+        title = transcript_title(meta, f.stem)
         _, _, own = title.partition(" ⑂ ")
         title = f"⑂ {own}" if own else title
         item = Item(f"S:{f.stem}", "session", f, expand=False)

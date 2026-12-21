@@ -1,5 +1,6 @@
 import re
 from collections import deque
+from collections.abc import Iterator
 import contextlib
 from datetime import datetime
 import json
@@ -149,6 +150,10 @@ def transcript_meta(path: Path) -> dict:  # noqa: C901
     return meta
 
 
+def transcript_title(meta: dict, sid: str) -> str:
+    return meta.get("customTitle") or meta.get("aiTitle") or meta.get("lastPrompt") or sid
+
+
 def result_text(content: object) -> str:
     if isinstance(content, list):
         content = " ".join(
@@ -182,6 +187,62 @@ def is_prompt(rec: dict, text: str) -> bool:
     if rec.get("isCompactSummary"):
         return False  # plain text too, but the agent wrote it
     return "<command-name>" in text or not text.startswith(("<", "[Request interrupted"))
+
+
+# who wrote an entry, or what it is, in the order a search shows them
+KINDS = ("me", "summary", "agent", "peer", "error", "call", "output", "thinking")
+REJECTED = "The user doesn't want to "
+
+
+def user_entry(rec: dict, text: str) -> tuple[str, str] | None:  # noqa: PLR0911
+    """The kind and words of a user record's text, which is often not the owner's."""
+    origin = (rec.get("origin") or {}).get("kind")
+    if rec.get("isCompactSummary"):
+        return "summary", text
+    if origin in ("peer", "coordinator", "task-notification"):
+        return "peer", text
+    if origin != "human" and rec.get("isMeta"):
+        return None  # skills and reminders Claude Code adds
+    if origin != "human" and rec.get("isSidechain"):
+        return "peer", text  # what an agent asked its subagent
+    if text.startswith("<"):
+        if (command := tag(text, "command-name")) is not None:
+            return "me", f"{command} {tag(text, 'command-args') or ''}".strip()
+        if (command := tag(text, "bash-input")) is not None:
+            return "me", command
+        printed = [tag(text, t) for t in ("local-command-stdout", "bash-stdout", "bash-stderr")]
+        return ("output", "\n".join(filter(None, printed))) if any(printed) else None
+    return "me", text  # an interruption too
+
+
+def record_entries(rec: dict) -> Iterator[tuple[str, str, dict]]:  # noqa: C901
+    """What a record holds: the kind, text and block of each entry."""
+    role = rec.get("type")
+    if role == "system" and rec.get("subtype") == "away_summary":
+        yield "summary", rec["content"], {}
+    if role not in ("user", "assistant"):
+        return
+    for b in blocks(rec):
+        match role, b.get("type"):
+            case "user", "text":
+                if entry := user_entry(rec, b["text"].strip()):
+                    yield *entry, b
+            case "user", "tool_result":
+                text, result = result_text(b.get("content")), rec.get("toolUseResult")
+                if isinstance(result, dict) and isinstance(result.get("answers"), dict):
+                    answers = [f"{a}  (asked: {q})" for q, a in result["answers"].items()]
+                    yield "me", "\n".join(answers), b
+                elif text.startswith(REJECTED):
+                    _, _, reason = text.partition("the user said:")
+                    yield "me", f"[rejected this call] {reason.strip()}".strip(), b
+                else:
+                    yield "error" if b.get("is_error") else "output", text, b
+            case "assistant", "text":
+                yield "agent", b["text"].strip(), b
+            case "assistant", "thinking":
+                yield "thinking", b["thinking"].strip(), b
+            case "assistant", "tool_use":
+                yield "call", "\n".join(str(v) for v in b["input"].values()), b
 
 
 # what reading a record raises when a Claude Code version writes it another way
