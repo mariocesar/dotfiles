@@ -53,6 +53,16 @@ def origin_url() -> str:
 
 
 REPO = origin_url()
+COMMIT_SHORT, COMMIT_FULL, COMMIT_DATE = (
+    subprocess.run(  # noqa: S603
+        ["git", "-C", str(ROOT_DIR), "log", "-1", "--format=%h%x00%H%x00%cs"],  # noqa: S607
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    .stdout.strip()
+    .split("\x00")
+)
 
 
 def repo_url(rel: str) -> str:
@@ -170,7 +180,19 @@ for bucket, title in buckets:
     script_count += len(entries)
 
 
-# ── Status line ─────────────────────────────────────────────────────────────
+# ── Frontmatter & status line ───────────────────────────────────────────────
+
+(
+    Text(
+        "---\n"
+        f"repo: {REPO.removeprefix('https://')}\n"
+        f"commit: {COMMIT_SHORT}\n"
+        f"commit_full: {COMMIT_FULL}\n"
+        f"commit_date: {COMMIT_DATE}\n"
+        "---"
+    )
+    >> stdout
+)
 
 (
     p(
@@ -215,17 +237,19 @@ def infer_highlight_tags(item: dict) -> list[str]:
     return seen[:4]
 
 
-def find_screenshot(item: dict) -> str | None:
+def find_media(item: dict) -> tuple[str | None, str | None]:
     candidates = [item["name"]]
     for rel in item.get("links", [item["path"]]):
         path = Path(rel)
         candidates.append(path.parent.name if path.name == "README.md" else path.stem)
     for stem in candidates:
-        for ext in ("png", "webp"):
-            rel = f"assets/{stem}.{ext}"
-            if (ROOT_DIR / "uses" / rel).is_file():
-                return rel
-    return None
+        png = f"assets/{stem}.png"
+        webp = f"assets/{stem}.webp"
+        has_png = (ROOT_DIR / "uses" / png).is_file()
+        has_webp = (ROOT_DIR / "uses" / webp).is_file()
+        if has_png or has_webp:
+            return (png if has_png else webp, webp if (has_png and has_webp) else None)
+    return None, None
 
 
 def link_label(rel: str, item: dict) -> str:
@@ -246,7 +270,10 @@ for item in highlights:
     p(item["summary"]) >> stdout
     if example := item.get("example"):
         p(code(example)) >> stdout
-    if image := find_screenshot(item):
+    image, demo = find_media(item)
+    if image and demo:
+        p(f"[![{item['name']} demo]({image})]({demo})") >> stdout
+    elif image:
         p(f"![{item['name']} screenshot]({image})") >> stdout
     links = item.get("links") or [item["path"]]
     p(" · ".join(a(link_label(rel, item), repo_url(rel)) for rel in links)) >> stdout
@@ -555,6 +582,13 @@ if missing_descriptions:
 # ── Machines ────────────────────────────────────────────────────────────────
 
 h2("Machines") >> stdout
+(
+    p(
+        "Named after dances — captured from fastfetch with "
+        f"{a('setup-snapshot', repo_url('home/common/.local/bin/setup-snapshot'))}."
+    )
+    >> stdout
+)
 
 for path in machines:
     manifest = json.loads(path.read_text())

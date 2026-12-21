@@ -1,5 +1,5 @@
 # pandoc defaults for the /uses page: uses/uses.py | pandoc -d uses/pandoc.yaml
-from: gfm
+from: gfm+yaml_metadata_block
 standalone: true
 # Wraps each heading and its content in <section class="levelN">, which template.html styles.
 section-divs: true
@@ -8,6 +8,7 @@ metadata:
   handle: mariocesar
   pagetitle: mariocesar's setup
   description: Dual-OS developer setup (CachyOS + niri, macOS) — dotfiles, custom CLI/TUI tools, Wayland widgets and Claude Code workflows.
+  intro: My dual-OS setup across CachyOS + niri and macOS — dotfiles, small CLI/TUI tools, Wayland widgets and Claude Code workflows. When I get stuck on a hard problem, sharpening these knives beats scrolling through feeds; this page reads itself straight from the repo on every push.
   links:
     - label: github
       href: https://github.com/mariocesar

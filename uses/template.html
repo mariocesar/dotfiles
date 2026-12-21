@@ -92,6 +92,8 @@ main > p:first-of-type a:hover { color: var(--fg); text-decoration: none; }
 /* a section: its heading on a full row, its panels side by side below */
 .level2 { margin-top: 48px; display: flex; flex-wrap: wrap; gap: 24px 2ch; }
 .level2 > * { flex: 1 1 100%; }
+.level2 > p { margin: -8px 0 0; color: var(--muted); }
+.level2 > p a { color: var(--primary); }
 h2 { display: flex; align-items: center; gap: 1ch; }
 h2::before { content: "■"; color: var(--ochre); }
 h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
@@ -133,6 +135,20 @@ h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
 }
 #highlights > .level3 figure { margin: 2px 0; }
 #highlights > .level3 figcaption { display: none; }
+#highlights > .level3 a:has(> img) { display: block; position: relative; }
+#highlights > .level3 a:has(> img)::after {
+  content: "▶ demo";
+  position: absolute;
+  right: 1ch;
+  bottom: 8px;
+  padding: 1px 1ch;
+  border: 1px solid var(--fg);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 12px;
+}
+#highlights > .level3 a:has(> img):hover::after { border-color: var(--ochre); color: var(--ochre); }
 #highlights > .level3 img {
   display: block;
   width: 100%;
@@ -145,21 +161,26 @@ h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
 #highlights > .level3 > p:last-child { margin-top: auto; padding-top: 2px; color: var(--muted); }
 #highlights > .level3 > p:last-child a { color: var(--primary); }
 
-/* screenshot lightbox */
-#lightbox {
-  max-width: min(94vw, 1280px);
-  max-height: 92vh;
-  padding: 12px;
+/* dialogs: screenshot/demo lightbox & keyboard help */
+dialog {
+  padding: 12px 16px;
   border: 1px solid var(--fg);
   border-radius: 4px;
   background: var(--bg);
   color: var(--fg);
 }
-#lightbox::backdrop { background: rgb(12 16 48 / 0.72); }
+dialog::backdrop { background: rgb(12 16 48 / 0.72); }
+dialog button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; cursor: pointer; }
+dialog button:hover { text-decoration: underline; }
+#lightbox { max-width: min(94vw, 1280px); max-height: 92vh; padding: 12px; }
 #lightbox img { display: block; max-width: 100%; max-height: 82vh; height: auto; border: 1px solid var(--line); }
 #lightbox p { display: flex; justify-content: space-between; gap: 2ch; margin: 8px 0 0; color: var(--muted); }
-#lightbox button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; cursor: pointer; }
-#lightbox button:hover { text-decoration: underline; }
+#help { width: min(92vw, 44ch); }
+#help header { display: flex; justify-content: space-between; gap: 2ch; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-weight: 700; }
+#help header span::before { content: "■ "; color: var(--ochre); }
+#help dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 3ch; margin: 12px 0 0; }
+#help dt { color: var(--primary); white-space: nowrap; }
+#help dd { margin: 0; color: var(--fg-dim); }
 
 /* a panel: a table drawn as a box, its header row sitting on the top border as the title */
 .level2 > table { flex-basis: 360px; }
@@ -248,6 +269,8 @@ footer {
   color: var(--muted);
 }
 footer a { color: var(--primary); }
+footer button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; cursor: pointer; }
+footer button:hover { text-decoration: underline; }
 
 /* on a phone a row with tags stacks */
 @media (max-width: 680px) {
@@ -265,17 +288,29 @@ footer a { color: var(--primary); }
 <button id="theme" type="button" aria-label="Toggle light and dark theme">◐ theme</button>
 <header>
   <h1>$handle$</h1>
-  <p class="tagline">$description$</p>
+  <p class="tagline">$intro$</p>
   <p class="links">$for(links)$<a href="$links.href$">$links.label$</a>$sep$ · $endfor$</p>
 </header>
 $body$
 <footer>
-  <span>Generated from <a href="https://github.com/mariocesar/dotfiles/tree/main/uses">mariocesar/dotfiles/uses</a></span>
-  <span>/ filter · t theme · esc clear</span>
+  <span>Generated from <a href="https://$repo$/tree/main/uses">uses/</a> · built from <a href="https://$repo$/commit/$commit_full$">$commit$</a> ($commit_date$) · <a href="https://$repo$">github</a></span>
+  <span>/ filter · j/k sections · t theme · <button id="help-btn" type="button">? keys</button></span>
 </footer>
 <dialog id="lightbox" aria-label="Screenshot preview">
   <img alt="">
   <p><span></span><button type="button">close [esc]</button></p>
+</dialog>
+<dialog id="help" aria-label="Keyboard shortcuts">
+  <header><span>keys</span><button type="button">close [esc]</button></header>
+  <dl>
+    <dt>/</dt><dd>filter scripts</dd>
+    <dt>j / k</dt><dd>next / previous section</dd>
+    <dt>g / G</dt><dd>top / bottom of page</dd>
+    <dt>t</dt><dd>toggle light / dark theme</dd>
+    <dt>click</dt><dd>zoom screenshot or play demo</dd>
+    <dt>?</dt><dd>show / hide this help</dd>
+    <dt>esc</dt><dd>close dialog or clear filter</dd>
+  </dl>
 </dialog>
 </main>
 <script>
@@ -366,42 +401,84 @@ $body$
 
     document.addEventListener("keydown", (ev) => {
       const typing = ev.target === input || ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA";
-      if (ev.key === "/" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-        ev.preventDefault();
-        input.focus();
-        input.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else if (ev.key === "Escape") {
-        if (input.value || activeTag) {
+      const modalOpen = Boolean(document.querySelector("dialog[open]"));
+      if (ev.key === "Escape") {
+        if (!modalOpen && (input.value || activeTag)) {
           input.value = "";
           activeTag = "";
           apply();
         }
         if (document.activeElement === input) input.blur();
-      } else if (ev.key === "t" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        return;
+      }
+      if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === "?" && !document.getElementById("lightbox")?.open) {
+        ev.preventDefault();
+        const help = document.getElementById("help");
+        if (help) help.open ? help.close() : help.showModal();
+        return;
+      }
+      if (modalOpen) return;
+      if (ev.key === "/") {
+        ev.preventDefault();
+        input.focus();
+        input.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (ev.key === "t") {
         toggleTheme();
+      } else if (ev.key === "j" || ev.key === "k") {
+        const sections = [...document.querySelectorAll("section.level2")];
+        const y = window.scrollY;
+        const target =
+          ev.key === "j"
+            ? sections.find((s) => s.getBoundingClientRect().top > 28)
+            : [...sections].reverse().find((s) => s.getBoundingClientRect().top < -28);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        else if (ev.key === "k" && y > 0) window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (ev.key === "g") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (ev.key === "G") {
+        window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
       }
     });
 
     apply();
   }
 
-  // Click any highlight screenshot to inspect it full-size.
+  // Click any highlight screenshot (or linked animated demo) to inspect it full-size.
   const lightbox = document.getElementById("lightbox");
   if (lightbox) {
     const lbImg = lightbox.querySelector("img");
     const lbCap = lightbox.querySelector("p span");
+    const closeLightbox = () => {
+      lightbox.close();
+      lbImg.removeAttribute("src");
+    };
     for (const img of document.querySelectorAll("#highlights img")) {
       img.loading = "lazy";
-      img.addEventListener("click", () => {
-        lbImg.src = img.src;
+      const link = img.closest("a");
+      const trigger = link || img;
+      trigger.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        lbImg.src = link ? link.getAttribute("href") : img.src;
         lbImg.alt = img.alt;
         lbCap.textContent = img.alt;
         lightbox.showModal();
       });
     }
-    lightbox.querySelector("button").addEventListener("click", () => lightbox.close());
+    lightbox.querySelector("button").addEventListener("click", closeLightbox);
     lightbox.addEventListener("click", (ev) => {
-      if (ev.target === lightbox) lightbox.close();
+      if (ev.target === lightbox) closeLightbox();
+    });
+    lightbox.addEventListener("close", () => lbImg.removeAttribute("src"));
+  }
+
+  // Keyboard shortcuts help dialog.
+  const help = document.getElementById("help");
+  if (help) {
+    document.getElementById("help-btn")?.addEventListener("click", () => help.showModal());
+    help.querySelector("button").addEventListener("click", () => help.close());
+    help.addEventListener("click", (ev) => {
+      if (ev.target === help) help.close();
     });
   }
 </script>

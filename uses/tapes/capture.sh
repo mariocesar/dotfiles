@@ -13,7 +13,7 @@ vhs uses/tapes/worldclock.tape
 vhs uses/tapes/cctop.tape
 python3 uses/tapes/share-shot.py
 
-rm -rf /tmp/vhs-git-punchcard.gif /tmp/vhs-worldclock.gif /tmp/vhs-cctop.gif \
+rm -rf /tmp/vhs-git-punchcard.gif /tmp/vhs-worldclock.gif \
     /tmp/vhs-xdg /tmp/vhs-cctop-demo /tmp/vhs-cctop-home
 
 ls -lh uses/assets/
