@@ -2,7 +2,7 @@
 # Top for Claude Code: watch sessions, agents, shells and transcripts, and resume or open one.
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["textual==8.2.8"]
+# dependencies = ["click==8.5.1", "textual==8.2.8"]
 # ///
 # vim: set filetype=python :
 from pathlib import Path
