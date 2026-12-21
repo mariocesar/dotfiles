@@ -1495,9 +1495,9 @@ class Viewer(Vertical):
         yield Static(id="info")
         # its own least width is 78, which cuts the text in a narrower panel
         yield Feed(id="feed", wrap=True, max_lines=8000, min_width=20)
-        with Page(id="entry"):
-            yield Static()
+        yield Page(id="entry")
         yield self.memory
+        yield Input(id="search", placeholder="find in this text")
 
     @property
     def feed(self) -> Feed:
@@ -1512,7 +1512,8 @@ class Viewer(Vertical):
 
     def on_entry_opened(self) -> None:
         self.reading = self.feed.cursor
-        page = self.query_one("#entry")
+        page = self.query_one("#entry", Page)
+        page.term = ""
         self.feed.display, page.display = False, True
         self.fill_entry()
         page.scroll_home(animate=False)
@@ -1521,7 +1522,7 @@ class Viewer(Vertical):
         self.app.refresh_footer()
 
     def fill_entry(self) -> None:
-        title, lines, waiting = "", [], False
+        title, lines, copies, waiting = "", [], [], False
         for rec in self.transcript.records if self.transcript else ():
             for n, b in enumerate(blocks(rec)):
                 if entry_key(rec, n, b) != self.reading:
@@ -1529,22 +1530,49 @@ class Viewer(Vertical):
                 title = title or f"{b.get('name') or b.get('type')}  {hms(rec.get('timestamp'))}"
                 match b.get("type"):
                     case "tool_use":
-                        lines += render_value(b.get("input") or {}, 0)
+                        given = b.get("input") or {}
+                        lines += render_value(given, 0)
+                        if b.get("name") == "Bash" and isinstance(given, dict):
+                            copies.append(("command", str(given.get("command", ""))))
+                        else:
+                            whole = json.dumps(given, indent=2, ensure_ascii=False)
+                            copies.append(("call", whole))
                         waiting = True
                     case "tool_result":
                         bad, body = b.get("is_error"), result_text(b.get("content"))
                         head = Text("error" if bad else "output", "bold red" if bad else "bold")
                         lines += [Text(""), head, safe(body.strip("\n") or "none")]
+                        copies.append(("error" if bad else "output", body))
                         waiting = False
                     case _:
                         lines += render_block(rec, b, "whole")
+                        copies.append(("message", str(b.get("text") or b.get("thinking") or "")))
         if waiting:
             lines += [Text(""), Text("no output yet", "dim")]
         if not lines:
             lines = [Text("no longer loaded: v shows the whole transcript", "dim")]
-        page = self.query_one("#entry")
+        page = self.query_one("#entry", Page)
         page.border_title = safe(title)
-        page.query_one(Static).update(Group(*lines))
+        page.show(Group(*lines), copies)
+
+    def on_search_asked(self) -> None:
+        search = self.query_one("#search", Input)
+        with search.prevent(Input.Changed):
+            search.value = ""
+        search.add_class("active")
+        search.focus()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        event.stop()  # the session list's filter listens for the same message
+        if isinstance(self.pane, Page):
+            self.pane.find(event.value)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.pane.focus()
+
+    def on_input_blurred(self) -> None:
+        self.query_one("#search").remove_class("active")
 
     def open(self, item: Item, session: Item | None) -> None:
         if self.reading:
@@ -1983,13 +2011,130 @@ class Rows(OptionList):
         return Strip(lit, strip.cell_length)
 
 
+class SearchAsked(Message):
+    """A page wants a text to look for."""
+
+
+class Body(Static):
+    """A page's text, with what / found marked in it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        # each match's line and cells, in two parts or more when a wrap splits it
+        self.found: list[list[tuple[int, int, int]]] = []
+        self.at = 0
+
+    def render_line(self, y: int) -> Strip:
+        strip = super().render_line(y)
+        for n, parts in enumerate(self.found):
+            style = Style.parse("black on yellow" if n == self.at else "underline yellow")
+            for start, end in [(a, b) for line, a, b in parts if line == y]:
+                hit = [Segment(t, (st or Style()) + style) for t, st, _ in strip.crop(start, end)]
+                strip = Strip.join([strip.crop(0, start), Strip(hit), strip.crop(end)])
+        return strip
+
+    def on_resize(self) -> None:
+        self.parent.look()  # another width wraps it at other places
+
+
 class Page(VerticalScroll):
+    """A text to read whole: / finds in it as in nvim, y copies it."""
+
     BINDINGS = [
         Binding("j", "scroll_down", "Down", show=False),
         Binding("k", "scroll_up", "Up", show=False),
         Binding("g", "scroll_home", "Top", show=False),
         Binding("G", "scroll_end", "Bottom", show=False),
+        Binding("slash", "search", "Search", tooltip="find in this text; a capital matches case"),
+        Binding("n", "next(1)", "Next", tooltip="the next match"),
+        Binding("N", "next(-1)", "Previous", tooltip="the match before"),
+        Binding("y", "copy(0)", "Copy", tooltip="copy the command, the message or the memory"),
+        Binding("Y", "copy(1)", "Copy output", tooltip="copy what the command printed"),
     ]
+
+    def __init__(self, frame: Widget | None = None, **options: str) -> None:
+        super().__init__(**options)
+        # whose border says what was found
+        self.frame = frame or self
+        self.term = ""
+        # the scroll a search started from
+        self.origin = 0
+        # what y copies and what Y does: its name and its text
+        self.copies: list[tuple[str, str]] = []
+
+    def compose(self) -> ComposeResult:
+        yield Body()
+
+    def show(self, content: RenderableType, copies: list[tuple[str, str]]) -> None:
+        self.copies = copies
+        self.query_one(Body).update(content)
+        self.call_after_refresh(self.look)
+
+    def look(self) -> None:
+        """Finds the term in the lines as they are drawn, also where a wrap splits it."""
+        body = self.query_one(Body)
+        text, where, lines = "", [], []
+        for y in range(body.size.height if self.term else 0):
+            line = Static.render_line(body, y).text
+            lines.append(line)
+            words = line.strip()
+            lead = len(line) - len(line.lstrip())
+            # a line that fills the width may go on in the next one, in the middle of a word
+            text += words + ("\n" if cell_len(line.rstrip()) >= body.size.width else " ")
+            where += [(y, lead + n) for n in range(len(words) + 1)]
+        pattern = r"\n?".join(r"[ \n]" if c == " " else re.escape(c) for c in self.term)
+        case = 0 if self.term != self.term.lower() else re.IGNORECASE
+        body.found = []
+        for m in re.finditer(pattern, text, case) if self.term else ():
+            spans = {}
+            for y, x in where[m.start() : m.end()]:
+                spans[y] = (spans.get(y, (x, x))[0], x + 1)
+            body.found.append(
+                [(y, cell_len(lines[y][:a]), cell_len(lines[y][:b])) for y, (a, b) in spans.items()]
+            )
+        body.at = min(body.at, max(len(body.found) - 1, 0))
+        self.tell()
+
+    def tell(self) -> None:
+        body = self.query_one(Body)
+        count = f"{body.at + 1} of {len(body.found)}" if body.found else "not found"
+        self.frame.border_subtitle = safe(f"/{self.term}  {count}") if self.term else ""
+        body.refresh()
+        self.screen.refresh_bindings()
+
+    def find(self, term: str) -> None:
+        """The first match from where the search started, as it is typed; none goes back there."""
+        self.term = term
+        self.look()
+        body = self.query_one(Body)
+        ahead = (n for n, parts in enumerate(body.found) if parts[0][0] >= self.origin)
+        body.at = next(ahead, 0)
+        self.scroll_to(y=self.origin, animate=False, immediate=True)
+        self.action_next(0)
+
+    def action_next(self, step: int) -> None:
+        body = self.query_one(Body)
+        if body.found:
+            body.at = (body.at + step) % len(body.found)
+            line, height = body.found[body.at][0][0], self.scrollable_content_region.height
+            if not 0 <= line - round(self.scroll_y) < height:
+                self.scroll_to(y=line - height // 2, animate=False, immediate=True)
+        self.tell()
+
+    def action_search(self) -> None:
+        self.origin = round(self.scroll_y)
+        self.post_message(SearchAsked())
+
+    def action_copy(self, which: int) -> None:
+        if which >= len(self.copies):
+            self.notify("no output to copy", severity="warning")
+            return
+        name, text = self.copies[which]
+        # as it is shown, and with no last newline, which a shell would run
+        text = safe(text).plain.strip("\n")
+        self.app.copy_to_clipboard(text)
+        lines = text.count("\n") + 1
+        self.notify(f"copied the {name}, {lines} line{'s' if lines > 1 else ''}")
 
 
 class Memory(Vertical):
@@ -2011,8 +2156,7 @@ class Memory(Vertical):
 
     def compose(self) -> ComposeResult:
         yield Rows()
-        with Page():
-            yield Static()
+        yield Page(frame=self)
 
     def on_mount(self) -> None:
         # the session list's own pace
@@ -2061,9 +2205,11 @@ class Memory(Vertical):
 
     def read(self, name: str) -> None:
         """That file whole, from its top, or the list again for no name."""
+        page = self.query_one(Page)
+        page.term = ""
         self.reading = name
         self.fill()
-        self.query_one(Page).scroll_home(animate=False)
+        page.scroll_home(animate=False)
 
     def fill(self) -> None:
         """Lists the directory as it is now; the cursor stays on its file."""
@@ -2110,9 +2256,12 @@ class Memory(Vertical):
             self.reading = ""
         if self.reading:
             # plain text and never Markdown: a memory can carry a link, and nothing in it acts
-            self.query_one(Static).update(safe(read_text(self.dir / self.reading)))
+            text = read_text(self.dir / self.reading)
+            page.show(safe(text), [("memory", text)])
         where = self.reading or tilde(str(self.dir or ""))
         self.border_title = safe(f"memory  {where}".strip())
+        if not self.reading:
+            self.border_subtitle = ""
         within = self.has_focus_within
         rows.display, page.display = not self.reading, bool(self.reading)
         if within:
@@ -2197,8 +2346,8 @@ class Cctop(App):
     #main.live Grip, #main.live #viewer { display: none; }
     Grip { width: 1; height: 100%; pointer: ew-resize; }
     Grip:hover { background: $accent; }
-    #filter { display: none; border: round $accent; height: 3; }
-    #filter.active { display: block; }
+    #filter, #search { display: none; border: round $accent; height: 3; }
+    #filter.active, #search.active { display: block; }
     Usage {
         display: none;
         height: auto;
@@ -2325,7 +2474,7 @@ class Cctop(App):
     def get_default_screen(self) -> Screen:
         return Main(id="_default")
 
-    def suggests(self, action: str) -> bool:  # noqa: PLR0911
+    def suggests(self, action: str) -> bool:  # noqa: C901, PLR0911
         viewer, session = self.viewer, self.cursor_session()
         shown = viewer.item
         warm = viewer.cache_left() if session and shown and session.key == shown.key else None
@@ -2349,6 +2498,10 @@ class Cctop(App):
                 return self.cursor_transcript() is not None
             case "all":
                 return not self.live_only
+            case "next(1)" | "next(-1)":
+                return bool(getattr(viewer.pane, "term", ""))
+            case "copy(1)":
+                return len(getattr(viewer.pane, "copies", ())) > 1
         return True
 
     def refresh_footer(self) -> None:
@@ -2565,6 +2718,11 @@ class Cctop(App):
             raise SkipAction
         if self.screen.query("HelpPanel"):
             self.action_hide_help_panel()
+            return
+        if self.focused is self.viewer.query_one("#search"):
+            if isinstance(page := self.viewer.pane, Page):
+                page.find("")
+            self.viewer.pane.focus()
             return
         memory = self.viewer.memory
         if memory.has_focus_within or self.viewer.query_one("#entry").has_focus:
