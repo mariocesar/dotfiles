@@ -24,6 +24,8 @@ hooks, `uses/`, and the scripts in `home/*/.local/bin/`. What makes a command
   like its output (`h2`, `tr`, `code`, `>> stdout` in `uses.py`). A function
   with one caller is inlined, unless it is a stage of `main()` or a boundary
   worth naming, such as a security check.
+- A fact about an external format, such as which transcript record is a typed
+  prompt, is written once, even when that takes a single-caller function.
 - `main()` is an orchestrator: it parses flags and calls one function per stage,
   named for what the stage does, like `link_active_buckets`,
   `skip_foreign_bucket` and `run_hooks` in `install.py`. Every stage, not only

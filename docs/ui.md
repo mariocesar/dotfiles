@@ -30,6 +30,9 @@ loudest expression.
 colors (`--red`, `--green`, `--purple`, `--teal`). Copy them from its `CSS`
 block rather than inventing new ones.
 
+A program in the terminal takes the terminal's own background and palette
+instead: no fill of its own behind text, and no fixed color.
+
 ## Behavior
 
 - Keyboard first, vim-style: `j`/`k` move, `g`/`G` jump to the ends, `l`/`h` go
