@@ -1,0 +1,20 @@
+# Public demo cities for the /uses worldclock screenshot.
+[[cities]]
+label = "Santa Cruz"
+timezone = "America/La_Paz"
+working_hours = ["09:00", "18:00"]
+
+[[cities]]
+label = "New York"
+timezone = "America/New_York"
+working_hours = ["09:00", "17:00"]
+
+[[cities]]
+label = "Madrid"
+timezone = "Europe/Madrid"
+working_hours = ["09:00", "18:00"]
+
+[[cities]]
+label = "Tokyo"
+timezone = "Asia/Tokyo"
+working_hours = ["09:00", "18:00"]

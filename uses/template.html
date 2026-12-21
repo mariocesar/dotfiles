@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$pagetitle$</title>
+<meta name="description" content="$description$">
+<meta property="og:type" content="website">
+<meta property="og:title" content="$pagetitle$">
+<meta property="og:description" content="$description$">
+<meta property="og:url" content="https://mariocesar.github.io/dotfiles/">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F0E8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0C1030">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230C1030'/%3E%3Crect x='9' y='9' width='14' height='14' fill='%23D49A1A'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
@@ -17,7 +25,11 @@
   /* light-dark() follows color-scheme: the system's, until the switch sets data-theme */
   color-scheme: light dark;
   --bg: light-dark(#F3F0E8, #0C1030); /* glaze, ink */
+  --bg-alt: light-dark(#E8E4D9, #10154A);
+  --sel: light-dark(#DDE2EF, #1A2466);
+  --line: light-dark(#D8D4C8, #1A2150);
   --fg: light-dark(#0C1030, #F3F0E8);
+  --fg-dim: light-dark(#3D4163, #C9CBE0);
   --muted: light-dark(#5A5E78, #8A8FB5);
   --primary: light-dark(#1E2A9E, #9FB2E4); /* cobalt; wash stands in for it on ink */
   --ochre: #D49A1A;
@@ -27,46 +39,222 @@
 
 /* one font, one size, like a terminal: weight and color carry the hierarchy */
 * { box-sizing: border-box; }
-body { margin: 0; padding: 0 2ch; background: var(--bg); color: var(--fg); font: 13px/1.6 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; }
-main { position: relative; max-width: 980px; margin: 0 auto; padding-block: 48px 64px; display: grid; gap: 48px; }
-#theme { position: absolute; top: 14px; right: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  padding: 0 2ch;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.6 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  font-variant-ligatures: none;
+}
+::selection { background: var(--sel); }
+:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+main { position: relative; max-width: 980px; margin: 0 auto; padding-block: 44px 56px; }
+#theme {
+  position: absolute;
+  top: 44px;
+  right: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
 #theme:hover { color: var(--fg); }
-h2, h3 { font-size: inherit; margin: 0; }
-hr { margin: 0; border: 0; border-top: 1px solid var(--muted); }
+
+h1, h2, h3 { font-size: inherit; margin: 0; }
+code { font: inherit; }
+a { color: inherit; text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* hero header: h1, tagline, profile links and jumpable status bar */
+header h1 { font-weight: 700; padding-right: 12ch; }
+header h1::before { content: "■ "; color: var(--ochre); }
+header p { margin: 0; }
+header .tagline { margin-top: 10px; max-width: 78ch; color: var(--fg-dim); }
+header .links { margin-top: 10px; color: var(--muted); }
+header .links a { color: var(--primary); }
+main > p:first-of-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 2ch;
+  margin: 18px 0 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+main > p:first-of-type a:hover { color: var(--fg); text-decoration: none; }
+
 /* a section: its heading on a full row, its panels side by side below */
-.level2 { display: flex; flex-wrap: wrap; gap: 24px 2ch; }
+.level2 { margin-top: 48px; display: flex; flex-wrap: wrap; gap: 24px 2ch; }
 .level2 > * { flex: 1 1 100%; }
 h2 { display: flex; align-items: center; gap: 1ch; }
 h2::before { content: "■"; color: var(--ochre); }
 h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
 
+/* highlight cards: same 1px box + floating border title as tables */
+#highlights { gap: 28px 2ch; }
+#highlights > .level3 {
+  flex: 1 1 420px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--fg);
+  border-radius: 4px;
+  padding: 1.4em 2ch 1.1em;
+}
+#highlights > .level3 > h3 {
+  position: absolute;
+  top: -0.8em;
+  left: 1ch;
+  max-width: calc(100% - 2ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 1ch;
+  background: var(--bg);
+  font-weight: 700;
+}
+#highlights > .level3 > h3 a { color: var(--primary); margin-right: 0.5ch; }
+#highlights > .level3 > h3 code { color: var(--muted); font-weight: 400; }
+#highlights > .level3 > h3 code::before { content: "["; }
+#highlights > .level3 > h3 code::after { content: "]"; }
+#highlights > .level3 > p { margin: 0; color: var(--fg-dim); }
+#highlights > .level3 > p:has(> code:only-child) {
+  border-left: 2px solid var(--ochre);
+  padding-left: 1.5ch;
+  color: var(--fg);
+}
+#highlights > .level3 figure { margin: 2px 0; }
+#highlights > .level3 figcaption { display: none; }
+#highlights > .level3 img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: zoom-in;
+}
+#highlights > .level3 img:hover { border-color: var(--primary); }
+#highlights > .level3 > p:last-child { margin-top: auto; padding-top: 2px; color: var(--muted); }
+#highlights > .level3 > p:last-child a { color: var(--primary); }
+
+/* screenshot lightbox */
+#lightbox {
+  max-width: min(94vw, 1280px);
+  max-height: 92vh;
+  padding: 12px;
+  border: 1px solid var(--fg);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+}
+#lightbox::backdrop { background: rgb(12 16 48 / 0.72); }
+#lightbox img { display: block; max-width: 100%; max-height: 82vh; height: auto; border: 1px solid var(--line); }
+#lightbox p { display: flex; justify-content: space-between; gap: 2ch; margin: 8px 0 0; color: var(--muted); }
+#lightbox button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; cursor: pointer; }
+#lightbox button:hover { text-decoration: underline; }
+
 /* a panel: a table drawn as a box, its header row sitting on the top border as the title */
-.level2 > table { flex-basis: 280px; }
-table { display: block; position: relative; border: 1px solid var(--fg); border-radius: 4px; padding: 1.2em 2ch 1em; min-width: 0; border-spacing: 0; }
-thead { display: block; position: absolute; top: -0.8em; left: 1ch; padding: 0 1ch; background: var(--bg); }
-th, td { padding: 0; text-align: left; vertical-align: top; font-weight: 400; }
-th:first-child { padding-right: 1ch; font-weight: 700; }
-th + th { color: var(--muted); }
+.level2 > table { flex-basis: 360px; }
+table {
+  display: block;
+  position: relative;
+  border: 1px solid var(--fg);
+  border-radius: 4px;
+  padding: 1.2em 2ch 1em;
+  min-width: 0;
+  border-spacing: 0;
+}
+thead {
+  display: block;
+  position: absolute;
+  top: -0.8em;
+  left: 1ch;
+  padding: 0 1ch;
+  background: var(--bg);
+}
+th, td { padding: 1px 0; text-align: left; vertical-align: top; font-weight: 400; }
+th:first-child { font-weight: 700; }
+th:not(:empty) + th:not(:empty) { padding-left: 1ch; color: var(--muted); }
 tbody { display: table; width: 100%; border-spacing: 0; }
 td:first-child { width: 1%; padding-right: 2ch; color: var(--primary); white-space: nowrap; }
-code { font: inherit; }
-a { color: inherit; text-decoration: none; }
-a:hover { text-decoration: underline; }
-/* the last paragraph of the page is its footer */
-section:last-child > p:last-child { margin: 24px 0 0; color: var(--muted); }
-section:last-child > p:last-child a { color: var(--primary); }
+td:nth-child(2) { color: var(--fg-dim); }
+td:nth-child(2) a { color: var(--primary); }
+tbody tr:hover { background: var(--sel); }
 
-/* a table with tags takes the full row; 24ch fits the longest script name, so names line up across tables */
+/* a table with tags takes the full row; 29ch fits the longest script name across tables */
 .level2 > table:has(td:nth-child(3)) { flex-basis: 100%; }
-table:has(td:nth-child(3)) td:first-child { width: 24ch; }
+table:has(td:nth-child(3)) td:first-child { width: 29ch; }
 /* tags: the code in a third column, and in the legend list */
 td:nth-child(3) { width: 1%; padding-left: 2ch; text-align: right; white-space: nowrap; }
 td:nth-child(3) code, li code { color: var(--muted); }
 td:nth-child(3) code::before, li code::before { content: "["; }
 td:nth-child(3) code::after, li code::after { content: "]"; }
-ul { list-style: none; margin: 0; padding: 0 calc(2ch + 1px); }
+ul { list-style: none; margin: 0; padding: 0 calc(2ch + 1px); color: var(--fg-dim); }
+
+/* script filter bar */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 1.5ch;
+  padding: 6px 1.5ch;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.filter-bar:focus-within { border-color: var(--primary); }
+.filter-bar .prompt { color: var(--ochre); font-weight: 700; user-select: none; }
+.filter-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  outline: none;
+}
+.filter-bar input::placeholder { color: var(--muted); }
+.filter-bar .meta { color: var(--muted); white-space: nowrap; }
+.filter-bar button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+}
+.filter-bar button:hover { text-decoration: underline; }
+.filter-empty { margin: 0; padding: 0 2ch; color: var(--muted); }
+#scripts td:nth-child(3) code, #scripts li code { cursor: pointer; }
+#scripts td:nth-child(3) code:hover, #scripts li code:hover { color: var(--fg); }
+#scripts code.active-tag { color: var(--ochre); font-weight: 700; }
+
+/* footer sits outside the last section */
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 2ch;
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+footer a { color: var(--primary); }
+
 /* on a phone a row with tags stacks */
-@media (max-width: 640px) {
+@media (max-width: 680px) {
+  main { padding-block: 32px 48px; }
+  #theme { top: 32px; }
+  #highlights > .level3 { flex-basis: 100%; }
+  .level2 > table { flex-basis: 100%; }
   tr:has(td:nth-child(3)) td { display: block; width: auto; padding: 0; text-align: left; white-space: normal; }
   tr:has(td:nth-child(3)) td:last-child { padding-bottom: 0.8em; }
 }
@@ -74,16 +262,148 @@ ul { list-style: none; margin: 0; padding: 0 calc(2ch + 1px); }
 </head>
 <body>
 <main>
-<button id="theme" type="button">◐ theme</button>
+<button id="theme" type="button" aria-label="Toggle light and dark theme">◐ theme</button>
+<header>
+  <h1>$handle$</h1>
+  <p class="tagline">$description$</p>
+  <p class="links">$for(links)$<a href="$links.href$">$links.label$</a>$sep$ · $endfor$</p>
+</header>
 $body$
+<footer>
+  <span>Generated from <a href="https://github.com/mariocesar/dotfiles/tree/main/uses">mariocesar/dotfiles/uses</a></span>
+  <span>/ filter · t theme · esc clear</span>
+</footer>
+<dialog id="lightbox" aria-label="Screenshot preview">
+  <img alt="">
+  <p><span></span><button type="button">close [esc]</button></p>
+</dialog>
 </main>
 <script>
   const root = document.documentElement;
-  document.getElementById("theme").onclick = () => {
-    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const toggleTheme = () => {
+    const dark = root.dataset.theme
+      ? root.dataset.theme === "dark"
+      : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.theme = dark ? "light" : "dark";
     localStorage.setItem("uses-theme", root.dataset.theme);
   };
+  document.getElementById("theme").onclick = toggleTheme;
+
+  // Progressive filter bar for the Scripts section (text + clickable [tag] pills).
+  const scripts = document.getElementById("scripts");
+  if (scripts) {
+    const tables = [...scripts.querySelectorAll("table")];
+    const rows = tables.flatMap((t) =>
+      [...t.querySelectorAll("tbody tr")].map((tr) => ({
+        tr,
+        table: t,
+        text: tr.textContent.toLowerCase(),
+        tags: [...tr.querySelectorAll("td:nth-child(3) code")].map((c) => c.textContent),
+      }))
+    );
+
+    const bar = document.createElement("div");
+    bar.className = "filter-bar";
+    bar.innerHTML =
+      '<span class="prompt">/</span>' +
+      '<input type="search" placeholder="filter scripts or click a [tag]" aria-label="Filter scripts">' +
+      '<span class="meta"></span>' +
+      '<button type="button" hidden>clear</button>';
+
+    const empty = document.createElement("p");
+    empty.className = "filter-empty";
+    empty.textContent = "No scripts match the current filter.";
+    empty.hidden = true;
+
+    const heading = scripts.querySelector("h2");
+    heading.after(bar, empty);
+
+    const input = bar.querySelector("input");
+    const meta = bar.querySelector(".meta");
+    const clearBtn = bar.querySelector("button");
+    const allTagEls = [...scripts.querySelectorAll("td:nth-child(3) code, li code")];
+    let activeTag = "";
+
+    const apply = () => {
+      const q = input.value.trim().toLowerCase();
+      let shown = 0;
+      for (const r of rows) {
+        const matchText = !q || r.text.includes(q);
+        const matchTag = !activeTag || r.tags.includes(activeTag);
+        const visible = matchText && matchTag;
+        r.tr.hidden = !visible;
+        if (visible) shown += 1;
+      }
+      for (const t of tables) {
+        t.hidden = !t.querySelector("tbody tr:not([hidden])");
+      }
+      empty.hidden = shown > 0;
+      const filtering = Boolean(q || activeTag);
+      meta.textContent = activeTag
+        ? "[" + activeTag + "] " + shown + " / " + rows.length
+        : filtering
+          ? shown + " / " + rows.length
+          : rows.length + " scripts";
+      clearBtn.hidden = !filtering;
+      for (const el of allTagEls) {
+        el.classList.toggle("active-tag", el.textContent === activeTag);
+      }
+    };
+
+    input.addEventListener("input", apply);
+    clearBtn.addEventListener("click", () => {
+      input.value = "";
+      activeTag = "";
+      apply();
+    });
+
+    scripts.addEventListener("click", (ev) => {
+      const el = ev.target.closest("td:nth-child(3) code, li code");
+      if (!el) return;
+      activeTag = activeTag === el.textContent ? "" : el.textContent;
+      apply();
+    });
+
+    document.addEventListener("keydown", (ev) => {
+      const typing = ev.target === input || ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA";
+      if (ev.key === "/" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        ev.preventDefault();
+        input.focus();
+        input.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (ev.key === "Escape") {
+        if (input.value || activeTag) {
+          input.value = "";
+          activeTag = "";
+          apply();
+        }
+        if (document.activeElement === input) input.blur();
+      } else if (ev.key === "t" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        toggleTheme();
+      }
+    });
+
+    apply();
+  }
+
+  // Click any highlight screenshot to inspect it full-size.
+  const lightbox = document.getElementById("lightbox");
+  if (lightbox) {
+    const lbImg = lightbox.querySelector("img");
+    const lbCap = lightbox.querySelector("p span");
+    for (const img of document.querySelectorAll("#highlights img")) {
+      img.loading = "lazy";
+      img.addEventListener("click", () => {
+        lbImg.src = img.src;
+        lbImg.alt = img.alt;
+        lbCap.textContent = img.alt;
+        lightbox.showModal();
+      });
+    }
+    lightbox.querySelector("button").addEventListener("click", () => lightbox.close());
+    lightbox.addEventListener("click", (ev) => {
+      if (ev.target === lightbox) lightbox.close();
+    });
+  }
 </script>
 </body>
 </html>

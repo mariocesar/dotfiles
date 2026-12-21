@@ -1,0 +1,61 @@
+# Which tools to spotlight at the top of the /uses page.
+# Tags, links and matching screenshots in uses/assets/<name>.png are inferred by uses/uses.py.
+
+[[highlights]]
+name = "cctop"
+path = "cctop"
+summary = "Top for Claude Code across local and remote SSH hosts. Watches live and recent sessions, subagents, background shells and transcripts with vim search, memory browsing, one-key session resume, and a fast --format tmux status line."
+example = "cctop --live · cctop live · cctop print <id>"
+links = ["cctop", "home/common/.local/bin/cctop", "home/common/.local/bin/keep-status"]
+
+[[highlights]]
+name = "share"
+path = "home/common/.local/bin/share"
+summary = "Single-file read-only web file browser — a safer python -m http.server. Respects nested .gitignore rules, hard-blocks secrets (.env, .ssh, keys), and serves a zero-CDN Azulejo Brutalism TUI web UI with vim keys under a strict CSP."
+example = "share ~/Downloads"
+
+[[highlights]]
+name = "git review suite"
+path = "home/common/.local/bin/git-peek"
+summary = "Small git subcommands for reviewing code in the terminal: preview a branch as one uncommitted diff in a throwaway worktree (git peek), review branches and history in Neovim diffview, watch live delta diffs with untracked files, and plot true-color commit heatmaps."
+example = "git peek feat/branch · git watch -u · git punchcard"
+links = [
+  "home/common/.local/bin/git-peek",
+  "home/common/.local/bin/git-review",
+  "home/common/.local/bin/git-watch",
+  "home/common/.local/bin/git-timeline",
+  "home/common/.local/bin/git-punchcard",
+]
+
+[[highlights]]
+name = "desktop widgets"
+path = "home/linux/.config/DankMaterialShell/plugins"
+summary = "Standalone CLIs paired with custom QML DankMaterialShell widgets: aligned multi-city timezone bars (worldclock), today and tomorrow's calendar agenda with meeting links (agenda), and one-click AirPods A2DP/HFP profile switching (airpods)."
+example = "worldclock · agenda · airpods toggle"
+links = [
+  "home/linux/.config/DankMaterialShell/plugins/worldclock/README.md",
+  "home/linux/.config/DankMaterialShell/plugins/agenda/README.md",
+  "home/linux/.config/DankMaterialShell/plugins/airpods/README.md",
+]
+
+[[highlights]]
+name = "open-desktop & bring"
+path = "home/macos/.local/bin/open-desktop"
+summary = "On-demand headless Wayland desktop (sway + wayvnc) started via systemd over an SSH tunnel from macOS, plus bring to cleanly hand live apps (Zen, Chrome, VS Code, Files) between the physical niri desktop and the remote session."
+example = "open-desktop tango · bring zen"
+links = [
+  "home/macos/.local/bin/open-desktop",
+  "home/linux/.config/systemd/user/remote-desktop.service",
+  "home/linux/.local/bin/bring",
+]
+
+[[highlights]]
+name = "todo & nvim-pipe"
+path = "home/common/.local/bin/todo"
+summary = "AST-aware TODO finder that pairs ast-grep comment rules across 10 languages with ripgrep for Markdown checklists, alongside nvim-pipe for editing text mid-pipeline in Neovim without releasing stdout until a write succeeds."
+example = "todo · pbpaste | nvim-pipe -t json | jq ."
+links = [
+  "home/common/.local/bin/todo",
+  "home/common/.config/ast-grep/todo.yml",
+  "home/common/.local/bin/nvim-pipe",
+]

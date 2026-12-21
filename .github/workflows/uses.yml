@@ -23,7 +23,7 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           install: false
-      - run: mkdir _site && uses/uses.py > uses.md
+      - run: mkdir -p _site && ([ -d uses/assets ] && cp -r uses/assets _site/assets || true) && uses/uses.py > uses.md
       - uses: docker://pandoc/core:3.11
         with:
           args: -d uses/pandoc.yaml uses.md -o _site/index.html

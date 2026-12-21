@@ -5,4 +5,13 @@ standalone: true
 section-divs: true
 template: ${.}/template.html
 metadata:
+  handle: mariocesar
   pagetitle: mariocesar's setup
+  description: Dual-OS developer setup (CachyOS + niri, macOS) — dotfiles, custom CLI/TUI tools, Wayland widgets and Claude Code workflows.
+  links:
+    - label: github
+      href: https://github.com/mariocesar
+    - label: dotfiles
+      href: https://github.com/mariocesar/dotfiles
+    - label: linkedin
+      href: https://www.linkedin.com/in/mariocesar/

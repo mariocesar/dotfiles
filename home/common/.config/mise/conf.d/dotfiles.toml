@@ -1,16 +1,16 @@
 [tools]
-bun = "latest"
+bun = "latest" # Fast all-in-one JavaScript runtime, bundler, test runner and package manager
 difftastic = "latest"
 duf = "latest"
 gh = "latest"
-glab = "latest"
+glab = "latest" # GitLab's official command line tool
 glow = "latest"
 hugo = "latest"
 lazydocker = "latest"
 lazygit = "latest"
-node = "20"
+node = "20" # JavaScript runtime built on Chrome's V8 engine
 pi = "latest"
-python = "3.13"
+python = "3.13" # Python programming language runtime
 ruff = "latest"
 starship = "latest"
 vhs = "latest"
