@@ -68,8 +68,8 @@ def main(
     os.execvp("claude", ["claude", "--resume", sid])  # noqa: S606, S607
 
 
-@main.command()
-def live() -> None:
+@main.command("list")
+def list_live() -> None:
     """Print the live sessions, one line each: state, age, project, title.
 
     Blocked first, then waiting for you, then working.
