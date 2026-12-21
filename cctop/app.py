@@ -609,10 +609,22 @@ class Cctop(App):
         self.refresh_footer()
         self.update_usage()
 
-    def sync(self, parent: TreeNode[Item], items: list[Item]) -> None:
-        # the live view reorders by urgency; its rows never collapse, so a rebuild loses nothing
+    def sync(
+        self,
+        parent: TreeNode[Item],
+        items: list[Item],
+        *,
+        expanded: dict[str, bool] | None = None,
+    ) -> None:
+        expanded = {} if expanded is None else expanded
         order = [n.data.key for n in parent.children if n.data]
-        if self.live_only and parent.data and order != [i.key for i in items]:
+        if order != [i.key for i in items]:
+            # Reordering needs new nodes; keep the user's expanded and collapsed rows.
+            nodes = list(parent.children)
+            for node in nodes:
+                nodes += node.children
+                if node.data:
+                    expanded[node.data.key] = node.is_expanded
             parent.remove_children()
         existing = {n.data.key: n for n in parent.children if n.data}
         for item in items:
@@ -622,14 +634,14 @@ class Cctop(App):
                     # always open and without ▼: what runs under it comes and goes
                     node = parent.add("", item, expand=True, allow_expand=False)
                 elif item.kind in ("group", "session", "workflow"):
-                    node = parent.add("", item, expand=item.expand)
+                    node = parent.add("", item, expand=expanded.get(item.key, item.expand))
                 else:
                     node = parent.add_leaf("", item)
             else:
                 node.data = item
                 node.refresh()
             if node.allow_expand or self.live_only:
-                self.sync(node, item.children)
+                self.sync(node, item.children, expanded=expanded)
         for node in existing.values():
             node.remove()
 

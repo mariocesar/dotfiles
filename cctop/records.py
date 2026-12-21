@@ -184,9 +184,8 @@ def texts(rec: dict) -> list[str]:
 
 def is_prompt(rec: dict, text: str) -> bool:
     """Typed by the owner: plain text, or a slash command, which arrives wrapped in tags."""
-    if rec.get("isCompactSummary"):
-        return False  # plain text too, but the agent wrote it
-    return "<command-name>" in text or not text.startswith(("<", "[Request interrupted"))
+    entry = user_entry(rec, text)
+    return bool(entry and entry[0] == "me" and not text.startswith("[Request interrupted"))
 
 
 # who wrote an entry, or what it is, in the order a search shows them
@@ -211,7 +210,10 @@ def user_entry(rec: dict, text: str) -> tuple[str, str] | None:  # noqa: PLR0911
         if (command := tag(text, "bash-input")) is not None:
             return "me", command
         printed = [tag(text, t) for t in ("local-command-stdout", "bash-stdout", "bash-stderr")]
-        return ("output", "\n".join(filter(None, printed))) if any(printed) else None
+        if any(printed):
+            return "output", "\n".join(filter(None, printed))
+        if origin != "human":
+            return None
     return "me", text  # an interruption too
 
 

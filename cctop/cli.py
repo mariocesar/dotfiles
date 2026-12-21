@@ -206,13 +206,17 @@ def print_transcript(session: str, *, kinds: tuple[str, ...]) -> None:
 
     path = Path(session)
     start, _, entry = session.partition(":")
-    if not path.is_file() and (entry or kinds):
+    if kinds or (entry and not path.is_file()):
         from .search import entries, entries_at, entry_text, transcripts  # noqa: PLC0415
 
-        files = {sid: paths for sid, paths in transcripts().items() if sid.startswith(start)}
-        if len(files) != 1:
-            raise SystemExit(f"cctop: {len(files) or 'no'} sessions start with {start!r}")
-        ((sid, paths),) = files.items()
+        if path.is_file():
+            sid, entry = path.stem, ""
+            paths = [path, *path.with_suffix("").glob("subagents/**/agent-*.jsonl")]
+        else:
+            files = {sid: paths for sid, paths in transcripts().items() if sid.startswith(start)}
+            if len(files) != 1:
+                raise SystemExit(f"cctop: {len(files) or 'no'} sessions start with {start!r}")
+            ((sid, paths),) = files.items()
         if entry:
             shown = entries_at(sid, paths, entry)
         else:
