@@ -51,8 +51,8 @@ can use. Put a file in the wrong bucket and it lands on the wrong machine — bu
 there is no list to forget to update.
 
 `home/` holds only what gets installed; the rest of the root is the project
-around it (`install.py`, `postinstall/`, `docs/`, `uses/`) and is never walked.
-Inside a bucket, `git ls-files` decides: tracked files plus new ones git doesn't
+around it (`install.py`, `postinstall/`, `docs/`, `uses/`, and `cctop/`, the
+package behind that command) and is never walked. Inside a bucket, `git ls-files` decides: tracked files plus new ones git doesn't
 ignore, so junk (`.DS_Store`, `*.pyc`, `*~`) is kept out by `.gitignore`, and a
 file it ignores never gets linked.
 

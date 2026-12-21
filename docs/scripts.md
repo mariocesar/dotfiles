@@ -30,6 +30,8 @@ is in `CLAUDE.md`; how its Python is written is in `docs/python.md`.
 - Python with only the stdlib: `#!/usr/bin/env python3`.
 - Python with dependencies: a uv inline script, `#!/usr/bin/env -S uv run
   --quiet --script` plus a `# /// script` block. No venv, no requirements file.
+- A uv script that outgrows one file, like `cctop`, keeps its header and imports
+  a package of its name at the root of the repo.
 
 ## Behavior
 
