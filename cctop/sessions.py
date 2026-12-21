@@ -407,18 +407,6 @@ def scan(
     return groups
 
 
-def attention_line() -> str:
-    """What asks for you now, in the header's words and counts, colored by tmux's own marks."""
-    live = live_items(live_records())
-    live += [i for host in hosts() for i in live_items(fetch_remote(host) or [], host=host)]
-    statuses = [i.info["status"] for i in live]
-    return " · ".join(
-        f"#[fg={color}]{n} {ATTENTION[status][0]}#[default]"
-        for status, color in (("waiting", "red"), ("idle", "yellow"))
-        if (n := statuses.count(status))
-    )
-
-
 # the briefing travels as one argv string, which Linux caps at 128 KiB
 BRIEF_PROMPTS = 40
 BRIEF_COMMITS = 30

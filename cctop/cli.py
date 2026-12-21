@@ -33,12 +33,6 @@ import click
     is_flag=True,
     help="only live sessions, blocked first, then waiting for you, then working",
 )
-@click.option(
-    "--format",
-    "line_format",
-    type=click.Choice(["tmux"]),
-    help="print what asks for you now as one line for tmux's status bar",
-)
 @click.pass_context
 def main(
     ctx: click.Context,
@@ -46,26 +40,18 @@ def main(
     config_dir: Path | None,
     show_all: bool,
     live_only: bool,
-    line_format: str | None,
 ) -> None:
     if config_dir:
         if not config_dir.expanduser().is_dir():
             raise SystemExit(f"cctop: no directory {config_dir}")
         # in the environment, so a claude started from here looks there too
         os.environ["CLAUDE_CONFIG_DIR"] = str(config_dir.expanduser().absolute())
-    if line_format or ctx.invoked_subcommand:
+    if ctx.invoked_subcommand:
         # Ctrl-C and a closed pipe end a plain output quietly, as they end cat
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-    if ctx.invoked_subcommand:
         return
     # imported here, and in each command: the paths in config hang from -C
-    if line_format:
-        # tmux asks every few seconds, so Rich and Textual don't load for it
-        from .sessions import attention_line  # noqa: PLC0415
-
-        print(attention_line())
-        return
     from .app import Cctop  # noqa: PLC0415
 
     resume = Cctop(show_all=show_all, live_only=live_only).run()
