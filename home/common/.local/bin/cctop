@@ -26,7 +26,6 @@ import shlex
 import shutil
 import signal
 import subprocess
-import tempfile
 import threading
 import time
 
@@ -409,8 +408,8 @@ def scan_live(*, show_all: bool) -> list[Item]:
 
 HOSTS_FILE = Path.home() / ".config/cctop/hosts"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")  # noqa: S108
-# Claude Code writes each shell command's output under here, by project and session
-TASKS = Path(tempfile.gettempdir()) / f"claude-{os.getuid()}"
+# Claude Code writes each shell command's output under here, by project and session; not $TMPDIR
+TASKS = Path(os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp") / f"claude-{os.getuid()}"  # noqa: S108
 # run by sh on the host; each session record is named after its claude pid
 REMOTE_LIVE = (
     "for f in ~/.claude/sessions/*.json; do p=${f##*/};"
@@ -2335,6 +2334,22 @@ THEME = Theme(
 )
 
 
+# macOS has no ghostty +new-window; a window opened this way starts with launchd's PATH
+GHOSTTY_WINDOW = """on run argv
+    tell application "Ghostty"
+        set config to new surface configuration
+        set initial working directory of config to item 1 of argv
+        set command of config to item 2 of argv
+        set environment variables of config to items 3 thru -1 of argv
+        new window with configuration config
+    end tell
+end run"""
+GHOSTTY_FOCUS = """on run argv
+    set wanted to item 1 of argv
+    tell application "Ghostty" to focus (first terminal whose tty is wanted)
+end run"""
+
+
 class Cctop(App):
     TITLE = "cctop"
     ESCAPE_TO_MINIMIZE = False
@@ -2485,7 +2500,8 @@ class Cctop(App):
                 return warm is not None and warm <= 0
             case "terminal":
                 i = session.info if session else {}
-                here = os.environ.get("TMUX") or os.environ.get("NIRI_SOCKET")
+                mac = sys.platform == "darwin" and shutil.which("ghostty")
+                here = os.environ.get("TMUX") or os.environ.get("NIRI_SOCKET") or mac
                 return bool(here and i.get("live") and not i.get("host") and not i.get("unwatched"))
             case "follow":
                 return viewer.transcript is not None and viewer.feed.display
@@ -2787,13 +2803,15 @@ class Cctop(App):
             # a new window gets the environment of tmux or ghostty, not this one
             if config := os.environ.get("CLAUDE_CONFIG_DIR"):
                 claude = ["env", f"CLAUDE_CONFIG_DIR={config}", *claude]
-            # inside tmux a window of it, which works over ssh too
-            tmux = ["tmux", "new-window", "-c", cwd]
-            ghostty = ["ghostty", "+new-window", f"--working-directory={cwd}", "-e"]
-            window = tmux if os.environ.get("TMUX") else ghostty
-            done = subprocess.run(  # noqa: S603
-                [*window, *claude], capture_output=True, check=False, text=True
-            )
+            if os.environ.get("TMUX"):
+                # a window of it, which works over ssh too
+                window = ["tmux", "new-window", "-c", cwd, *claude]
+            elif sys.platform == "darwin":
+                path = f"PATH={os.environ.get('PATH', '')}"
+                window = ["osascript", "-e", GHOSTTY_WINDOW, cwd, shlex.join(claude), path]
+            else:
+                window = ["ghostty", "+new-window", f"--working-directory={cwd}", "-e", *claude]
+            done = subprocess.run(window, capture_output=True, check=False, text=True)  # noqa: S603
             if done.returncode:
                 error = done.stderr.strip() or f"{window[0]} opened no window"
                 self.notify(error, severity="error")
@@ -2802,18 +2820,20 @@ class Cctop(App):
             else:
                 self.notify(f"resuming {title} in a new window")
 
-    def action_terminal(self) -> None:
+    def action_terminal(self) -> None:  # noqa: C901, PLR0912
         item = self.cursor_session()
         if item is None:
             return
         info = item.info
         # notify.sh records the niri window each session was last prompted from
         record = RUNTIME / f"claude-window-{info.get('terminal') or info['sid']}"
-        pane = ""
-        if os.environ.get("TMUX") and info.get("live") and not info.get("host"):
-            # the pane whose terminal the session's process sits on
+        tty = pane = ""
+        mac = sys.platform == "darwin" and shutil.which("ghostty")
+        if (os.environ.get("TMUX") or mac) and info.get("live") and not info.get("host"):
+            # the terminal the session's process sits on; ? or ?? when it has none
             ps = ["ps", "-o", "tty=", "-p", str(info.get("pid"))]
             tty = subprocess.run(ps, capture_output=True, check=False, text=True).stdout.strip()  # noqa: S603
+        if os.environ.get("TMUX") and tty:
             ls = ["tmux", "list-panes", "-a", "-F", "#{pane_tty} #{pane_id}"]
             panes = subprocess.run(ls, capture_output=True, check=False, text=True).stdout  # noqa: S603
             pane = dict(p.split() for p in panes.splitlines()).get(f"/dev/{tty}", "")
@@ -2832,6 +2852,11 @@ class Cctop(App):
             done = subprocess.run(go, capture_output=True, check=False, text=True)  # noqa: S603
             if done.returncode:
                 self.notify(done.stderr.strip() or "tmux did not switch", severity="error")
+        elif mac and tty.startswith("tty"):
+            go = ["osascript", "-e", GHOSTTY_FOCUS, f"/dev/{tty}"]
+            done = subprocess.run(go, capture_output=True, check=False, text=True)  # noqa: S603
+            if done.returncode:
+                self.notify("no Ghostty window shows that session", severity="warning")
         elif not (os.environ.get("NIRI_SOCKET") and record.exists()):
             self.notify("no window or tmux pane found for that session", severity="warning")
         else:
