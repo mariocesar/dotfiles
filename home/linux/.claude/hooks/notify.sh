@@ -33,6 +33,10 @@ if [ "$hook" = Stop ]; then
         [ "$(niri msg --json focused-window | jq -r '.id // empty')" = "$window" ]; then
         exit 0
     fi
+    if [ -n "${TMUX_PANE:-}" ] &&
+        tmux list-clients -F '#{pane_id} #{client_flags}' 2>/dev/null | grep -q "^$TMUX_PANE .*focused"; then
+        exit 0
+    fi
     : > "$stoppedfile"
     message=Finished
     urgency=normal
@@ -44,6 +48,13 @@ else
         permission_prompt|worker_permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input) urgency=critical ;;
         *) urgency=normal ;;
     esac
+fi
+
+# Without a desktop session, as over ssh, nothing serves notifications; Ghostty shows OSC 777 on the machine it runs on.
+if ! busctl --user status org.freedesktop.Notifications >/dev/null 2>&1; then
+    jq -nc --arg title "Claude Code · $project" --arg message "$message" '{terminalSequence:
+        "\u001b]777;notify;\($title | gsub("[[:cntrl:];]"; " "));\($message | gsub("[[:cntrl:]]"; " "))\u0007"}'
+    exit 0
 fi
 
 # Reusing the session's notification id replaces its previous one instead of stacking.
