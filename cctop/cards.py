@@ -134,23 +134,30 @@ class SessionList(Rows):
         live = [s for s in walk(self.groups) if s.info.get("live")]
         where_w = min(WHERE_MAX, max((cell_len(where(s.info)) for s in live), default=0))
 
-        def add(item: Item, session: str, depth: int) -> None:
-            pad = 2 * depth
+        def add(item: Item, session: str, lead: str = "", rest: str = "") -> None:
+            """A row and those under it: lead is the guide on its first line, rest on the others."""
+            pad = len(lead)
             shut = not self.flat and not self.opened.get(item.key, item.expand)
+            under = () if shut else item.children
             hidden = len(item.children) if shut else 0
             if item.info.get("live"):
-                lines = card(item, room - pad, where_w, theme, hidden)
+                one, two = card(item, room - pad, where_w, theme, hidden)
+                # the guide takes the two columns a card's second line leaves blank
+                two = Text.assemble((rest + ("│ " if under else "  "), "dim"), two[2:])
+                lines = (Text.assemble((lead, "dim"), one), two)
             else:
-                lines = (row(item, room - pad, pad, theme, hidden),)
-            rows.append((item.key, Row(*(Text(" " * pad).append_text(t) for t in lines)), False))
+                lines = (Text.assemble((lead, "dim"), row(item, room - pad, pad, theme, hidden)),)
+            rows.append((item.key, Row(*lines), False))
             items[item.key], session_of[item.key] = item, session
-            for child in () if shut else item.children:
-                add(child, child.key if child.kind == "session" else session, depth + 1)
+            for child in under:
+                turn, down = ("└ ", "  ") if child is under[-1] else ("├ ", "│ ")
+                own = child.key if child.kind == "session" else session
+                add(child, own, rest + turn, rest + down)
 
         for group in self.groups:
             rows.append((group.key, Row(row(group, room, 0, theme)), True))
             for session in group.children:
-                add(session, session.key, 0)
+                add(session, session.key)
         was, self.items, self.session_of = self.session_of, items, session_of
         self.blinking = frozenset(key for key, item in items.items() if item.info.get("blink"))
         old = [o.id for o in self.options]
