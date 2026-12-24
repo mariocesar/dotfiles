@@ -9,14 +9,14 @@ Set Framerate 15
 Hide
 Type "mkdir -p /tmp/vhs-cctop-home && python3 uses/tapes/cctop-fixture.py /tmp/vhs-cctop-demo --pid $$" Enter
 Sleep 300ms
-Type "UV_CACHE_DIR=${UV_CACHE_DIR:-$HOME/.cache/uv} XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share} HOME=/tmp/vhs-cctop-home home/common/.local/bin/cctop -C /tmp/vhs-cctop-demo" Enter
+Type "UV_CACHE_DIR=${UV_CACHE_DIR:-$HOME/.cache/uv} XDG_DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share} HOME=/tmp/vhs-cctop-home TERM_PROGRAM=ghostty home/common/.local/bin/cctop -C /tmp/vhs-cctop-demo" Enter
 Sleep 3.5s
 Show
 
 Screenshot uses/assets/cctop.png
 Sleep 1.2s
 
-# Step through sessions in the live tree so the transcript pane updates.
+# Step through the live sessions so the transcript pane updates.
 Type "k"
 Sleep 1.4s
 Type "j"

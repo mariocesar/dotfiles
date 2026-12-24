@@ -4,8 +4,8 @@
 [[highlights]]
 name = "cctop"
 path = "cctop"
-summary = "Top for Claude Code across local and remote SSH hosts. Watches live and recent sessions, subagents, background shells and transcripts with vim search, memory browsing, one-key session resume, and a fast --format tmux status line."
-example = "cctop --live · cctop live · cctop print <id>"
+summary = "An inbox for my Claude Code sessions, on this machine and on others over ssh. It shows today's work: what is blocked on me, what stopped and I have not looked at yet, and what is running, with subagents and background shells under each session. The transcript follows beside it, with vim keys, search, the session's memory, and one key to resume it or jump to its terminal."
+example = "cctop --live · cctop list · cctop search TERMS · cctop print <id>"
 links = ["cctop", "home/common/.local/bin/cctop", "home/common/.local/bin/keep-status"]
 
 [[highlights]]

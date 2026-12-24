@@ -401,7 +401,13 @@ class Cctop(App):
         Binding(
             "a", "all", "Show finished", tooltip="also list finished workflows and idle subagents"
         ),
-        Binding("A", "earlier", "Other days", tooltip="also list the sessions closed before today"),
+        Binding(
+            "A",
+            "earlier",
+            "Other days",
+            show=False,
+            tooltip="also list the sessions closed before today",
+        ),
         Binding("slash", "filter", "Filter", tooltip="filter sessions by title, prompt or path"),
         Binding("r", "resume", "Resume", tooltip="resume the selected session in this terminal"),
         Binding(

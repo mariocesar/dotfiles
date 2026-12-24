@@ -18,7 +18,8 @@ def iso(dt: datetime) -> str:
 
 def write_jsonl(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    # compact, as Claude Code writes them: cctop reads some fields by their bytes
+    path.write_text("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records))
 
 
 def populate(root: Path, *, pid: int) -> None:
@@ -27,7 +28,8 @@ def populate(root: Path, *, pid: int) -> None:
     (root / "sessions").mkdir(parents=True)
 
     now = datetime.now(UTC)
-    now_ms = int(time.time() * 1000)
+    now_s = time.time()
+    now_ms = int(now_s * 1000)
 
     specs = [
         {
@@ -76,6 +78,13 @@ def populate(root: Path, *, pid: int) -> None:
             "name": "quarto-anchors",
             "title": "Sync headings across Quarto preview splits",
             "status": "idle",
+            "report": {
+                "context_window": {"used_percentage": 86},
+                "prompt_cache": {"expires_at": now_s + 200, "recache_tokens_if_cold": 172_000},
+                "rate_limits": {
+                    "seven_day": {"used_percentage": 68, "resets_at": now_s + 3 * 86400}
+                },
+            },
             "waitingFor": "",
             "ago_s": 135,
             "started_m": 34,
@@ -98,6 +107,7 @@ def populate(root: Path, *, pid: int) -> None:
             "cwd": "/home/demo/projects/worldclock",
             "name": "dst-transitions",
             "title": "Handle spring-forward gaps in elapsed axis",
+            "branch": "dst-gaps",
             "status": "busy",
             "waitingFor": "",
             "ago_s": 9,
@@ -118,27 +128,53 @@ def populate(root: Path, *, pid: int) -> None:
                 ("b2", "Scan IANA fold edge cases", False, 8),
             ],
         },
+        {
+            # closed today: a transcript with no live record
+            "sid": "44444444-4444-4444-8444-444444444444",
+            "cwd": "/home/demo/projects/git-punchcard",
+            "name": "",
+            "title": "Color the busiest hour in the punchcard",
+            "status": "",
+            "waitingFor": "",
+            "ago_s": 2400,
+            "started_m": 95,
+            "cost": 0.31,
+            "added": 48,
+            "removed": 9,
+            "context": (480, 1620, 22100),
+            "messages": [
+                ("user", "Shade each cell by its share of the week's commits."),
+                ("assistant", "Done: five shades from the terminal's own palette, on 3 repos."),
+            ],
+            "subagents": [],
+        },
     ]
 
     for spec in specs:
         sid = spec["sid"]
         cwd = spec["cwd"]
-        session_file = root / "sessions" / f"{sid}.json"
-        session_file.write_text(
-            json.dumps(
-                {
-                    "sessionId": sid,
-                    "pid": pid,
-                    "cwd": cwd,
-                    "name": spec["name"],
-                    "status": spec["status"],
-                    "waitingFor": spec["waitingFor"],
-                    "startedAt": now_ms - spec["started_m"] * 60_000,
-                    "statusUpdatedAt": now_ms - spec["ago_s"] * 1000,
-                },
-                indent=2,
+        if spec["status"]:
+            session_file = root / "sessions" / f"{sid}.json"
+            session_file.write_text(
+                json.dumps(
+                    {
+                        "sessionId": sid,
+                        "pid": pid,
+                        "cwd": cwd,
+                        "name": spec["name"],
+                        "status": spec["status"],
+                        "waitingFor": spec["waitingFor"],
+                        "startedAt": now_ms - spec["started_m"] * 60_000,
+                        "statusUpdatedAt": now_ms - spec["ago_s"] * 1000,
+                    },
+                    indent=2,
+                )
             )
-        )
+        if report := spec.get("report"):
+            # what keep-status saves from the session's status line
+            status = root / "keep-status" / f"{sid}.json"
+            status.parent.mkdir(exist_ok=True)
+            status.write_text(json.dumps(report))
 
         proj_dir = root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd)
         transcript = proj_dir / f"{sid}.jsonl"
@@ -157,9 +193,11 @@ def populate(root: Path, *, pid: int) -> None:
                         "uuid": uid,
                         "timestamp": ts,
                         "cwd": cwd,
+                        "gitBranch": spec.get("branch", "main"),
                         "message": {"role": "user", "content": body},
                     }
                 )
+                asked = body
             else:
                 records.append(
                     {
@@ -180,6 +218,7 @@ def populate(root: Path, *, pid: int) -> None:
                         },
                     }
                 )
+        records.append({"type": "last-prompt", "lastPrompt": asked})
         records.append(
             {
                 "type": "cost-state",
@@ -191,6 +230,9 @@ def populate(root: Path, *, pid: int) -> None:
             }
         )
         write_jsonl(transcript, records)
+        if not spec["status"]:
+            closed = now_s - spec["ago_s"]
+            os.utime(transcript, (closed, closed))
 
         for aid, desc, finished, ago_s in spec["subagents"]:
             sub_dir = proj_dir / sid / "subagents"
