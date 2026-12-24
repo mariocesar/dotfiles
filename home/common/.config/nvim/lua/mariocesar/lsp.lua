@@ -10,9 +10,13 @@ local servers = {
   'cssls',
   'jsonls',
   'yamlls',
-  'bashls',
-  'vala_ls'
+  'bashls'
 }
+
+-- Mason builds it from source, and Vala is only used on Linux
+if vim.fn.has('linux') == 1 then
+  table.insert(servers, 'vala_ls')
+end
 
 require('mason').setup()
 
