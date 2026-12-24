@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 Personal dotfiles (macOS + Linux/niri). No build/lint/test pipeline — verify by
 symlinking into `$HOME` and using the tool.

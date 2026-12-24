@@ -39,7 +39,7 @@ Settled decisions — do not relitigate these while building:
   that "looks right" in the file may not have loaded at all.
 - **Do not refactor beyond the item.** No service singletons, no settings panel,
   no variants, no abstraction over the one device. This is one widget.
-- **Read `CLAUDE.md` first** — this directory's, and the repo root's.
+- **Read `CLAUDE.md` first** — this directory's, and the repo root's `AGENTS.md`.
 - **Items B–D need the AirPods connected.** `pactl list cards short | grep
   bluez` confirms silently — `airpods status` notifies through `die` when they
   are off. Without them there is no bluez card, no node, and nothing to check.

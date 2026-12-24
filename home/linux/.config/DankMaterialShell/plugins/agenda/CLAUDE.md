@@ -2,7 +2,7 @@
 
 A DankMaterialShell (DMS) bar widget: the pill shows today's current or next
 meeting, or only its icon once none is left; its popout lists today's and
-tomorrow's agenda with Refresh and Settings rows. The repo root `CLAUDE.md`
+tomorrow's agenda with Refresh and Settings rows. The repo root `AGENTS.md`
 applies — edit here, never under `$HOME`.
 
 The widget is a front end for `home/linux/.local/bin/agenda`, which owns the

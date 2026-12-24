@@ -358,7 +358,7 @@ by `home/common/.claude/hooks.json` and merged in by
   per live session. More means `notify.sh` is leaking waiters again. A "waiting
   for your input" that arrives about 60 s late is Claude's `idle_prompt` delay,
   not a fault. The instant notification comes from the `Stop` hook.
-- Context size: `wc -l ~/.claude/CLAUDE.md CLAUDE.md` and the project memory
+- Context size: `wc -l ~/.claude/CLAUDE.md AGENTS.md` and the project memory
   `MEMORY.md`. A CLAUDE.md over ~200 lines, or task-specific prose that belongs
   in a skill, is tier 4. `MEMORY.md` loads every session, so a line pointing to
   a missing memory file is noise to fix.

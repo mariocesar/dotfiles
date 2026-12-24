@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 A DankMaterialShell (DMS) plugin: one bar widget, in QML, that indicates the
-AirPods audio profile and switches it. The repo root `CLAUDE.md` still applies —
+AirPods audio profile and switches it. The repo root `AGENTS.md` still applies —
 edit here, never under `$HOME`; comments stay terse. This file adds what is
 specific to the plugin.
 
