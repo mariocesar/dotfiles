@@ -5,8 +5,19 @@ the way, change it here instead of working around it.
 
 - **Inbox**: the list. Something is in it because it needs the owner's
   attention, not because it exists.
-- **Ask**: what puts something in the inbox, named by a verb: answer, review.
-  No verb, no entry.
+- **Ask**: what puts something in the inbox, named by a verb: answer, review,
+  watch. No verb, no entry.
+- **State**: where a piece of work stands, in one word whatever it is said of,
+  a session or what runs under one.
+  - *Blocked*: stalled on the owner, who answers.
+  - *Your turn*: it stopped, and the owner reviews.
+  - *Detached*: it stopped in the background, where nobody watches, and asks
+    nothing.
+  - *Running*: in flight, and the owner watches, whether a record says so or
+    cctop works it out.
+  - *Silent*: running, with nothing written for a while.
+  - *Done*: finished, and asks nothing.
 - **Today's work**: every live session, whatever day it started, plus the
   sessions closed today by local date.
-- **Seen**: the owner looked at it, in the open transcript. It clears a review.
+- **Seen**: the owner looked at it, in the open transcript. It clears a review
+  until the work changes again.

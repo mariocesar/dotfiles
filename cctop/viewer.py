@@ -439,7 +439,7 @@ class Viewer(Vertical):
             s = started.get(e.get("agentId"), {})
             yield Text("")
             yield Text.assemble(
-                ("✔ ", "green"),
+                ("✓ ", "green"),
                 safe(s.get("label") or e.get("agentId") or "?", "bold green"),
                 safe(f"  {s.get('phase') or '-'}", "dim"),
             )

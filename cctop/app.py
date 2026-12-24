@@ -14,7 +14,6 @@ import threading
 import time
 
 from rich.console import Group, RenderableType
-from rich.style import Style
 from rich.text import Text
 from rich.theme import Theme as RichTheme
 from textual.actions import SkipAction
@@ -26,10 +25,10 @@ from textual.screen import ModalScreen, Screen
 from textual.theme import Theme
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Footer, Header, Input, Static, Tree
-from textual.widgets.tree import TreeNode
+from textual.widgets import Footer, Header, Input, OptionList, Static
 
-from .config import CLAUDE_DIR, recall, remember
+from .cards import SessionList
+from .config import recall, remember
 from .pages import Page
 from .records import (
     COST,
@@ -43,49 +42,22 @@ from .records import (
     read_json,
     span,
     tilde,
+    transcript_meta,
 )
-from .render import MODES, grid, row, safe, transcript_text
-from .sessions import RUNTIME, Item, briefing, fetch_remote, hosts, scan, walk
+from .render import MODES, grid, safe, transcript_text
+from .sessions import (
+    RUNTIME,
+    STATUS,
+    Item,
+    briefing,
+    fetch_remote,
+    hosts,
+    look,
+    scan,
+    seen,
+    walk,
+)
 from .viewer import Viewer
-
-
-class SessionTree(Tree[Item]):
-    BINDINGS = [
-        Binding("j", "cursor_down", "Down", show=False),
-        Binding("k", "cursor_up", "Up", show=False),
-    ]
-    lit = False  # blocked sessions blink
-
-    def on_mount(self) -> None:
-        self.set_interval(0.5, self.blink)
-
-    def blink(self) -> None:
-        self.lit = not self.lit
-        nodes = list(self.root.children)
-        while nodes:
-            node = nodes.pop()
-            nodes += node.children
-            if node.data and node.data.info.get("blink"):
-                node.refresh()
-
-    def render_label(self, node: TreeNode[Item], base_style: Style, style: Style) -> Text:
-        text = super().render_label(node, base_style, style)
-        item = node.data
-        if not item:
-            return text
-        depth, up = 0, node.parent
-        while up:
-            depth, up = depth + 1, up.parent
-        icon = 2 if node.allow_expand else 0
-        room = self.scrollable_content_region.width - (depth - 1) * self.guide_depth - icon
-        # a group's top rows sit under it, under the hidden root
-        label = row(item, room, (depth - 2) * self.guide_depth, self.app.theme_variables)
-        label.stylize(style)
-        text = text[:icon]
-        text.append_text(label)
-        if self.lit and item.info.get("blink"):
-            text.stylize("reverse", icon)
-        return text
 
 
 class Grip(Widget):
@@ -118,12 +90,37 @@ RATE_LIMITS = {
 }
 
 
-# the last input each session's status line got, saved by keep-status
-STATUS = CLAUDE_DIR / "keep-status"
+def plan_limits(now: float) -> tuple[float, dict[str, dict]] | None:
+    """The plan's limits still running, as the freshest status line reported them, and when."""
+    files = sorted(STATUS.glob("*.json"), key=lambda p: mtime(p) or 0)
+    for path in reversed(files):
+        if limits := read_json(path).get("rate_limits"):
+            # Claude Code drops a window once it resets; this file may be older
+            running = {
+                key: limit
+                for key, limit in limits.items()
+                if isinstance(limit, dict)
+                and limit.get("used_percentage") is not None
+                and not 0 < (limit.get("resets_at") or 0) <= now
+            }
+            return mtime(path) or now, running
+    return None
+
+
+def fills(key: str, limit: dict, reported: float, now: float) -> float | None:
+    """When a week's limit is full at the pace so far, if that comes before it resets."""
+    pct, resets = limit["used_percentage"], limit.get("resets_at")
+    if not (key.startswith("seven_day") and resets and pct):
+        return None
+    start = resets - 7 * 86400
+    spent = reported - start
+    full = start + spent * 100 / pct
+    # the first day's average swings too much to say anything
+    return full if spent / 86400 > 1 and now < full < resets else None
 
 
 class Usage(Static):
-    """Plan limits, as the freshest status line reported them, and the selected session's use."""
+    """Plan limits, as the freshest status line reported them, and the use of the row selected."""
 
     def bar(self, pct: float, width: int = 10) -> Text:
         level = "green" if pct < 50 else "yellow" if pct < 80 else "red"  # noqa: PLR2004
@@ -134,36 +131,26 @@ class Usage(Static):
             (f" {pct:.0f}%", "bold"),
         )
 
-    def update_for(self, session: Item | None, live: list[Item]) -> None:
+    def update_for(self, shown: Item | None, live: list[Item]) -> None:
         # after the frame: a transcript read for the first time would hold the cursor back
         if self.display:
-            self.call_after_refresh(self.fill, session, live)
+            self.call_after_refresh(self.fill, shown, live)
 
-    def fill(self, session: Item | None, live: list[Item]) -> None:
+    def fill(self, shown: Item | None, live: list[Item]) -> None:
         now = time.time()
-        files = sorted(STATUS.glob("*.json"), key=lambda p: mtime(p) or 0)
-        reports = ((p, r) for p in reversed(files) if (r := read_json(p)).get("rate_limits"))
         rows: list[tuple[str, Text]] = []
         header = Text("plan", "bold")
-        if plan := next(reports, None):
-            header.append(f"  as of {age(mtime(plan[0]) or 0)} ago", "dim")
-            for key, limit in plan[1]["rate_limits"].items():
-                if not isinstance(limit, dict) or (pct := limit.get("used_percentage")) is None:
-                    continue
+        if plan := plan_limits(now):
+            reported, limits = plan
+            header.append(f"  as of {age(reported)} ago", "dim")
+            for key, limit in limits.items():
                 resets = limit.get("resets_at")
-                if resets and resets <= now:
-                    continue  # Claude Code drops a window once it resets; this file may be older
                 tail = (f" · resets in {span(resets - now)}", "dim") if resets else ""
                 label = RATE_LIMITS.get(key, key.replace("_", " "))
-                rows.append((label, Text.assemble(self.bar(pct), tail)))
-                if key.startswith("seven_day") and resets and pct:
-                    start = resets - 7 * 86400
-                    spent = (mtime(plan[0]) or now) - start
-                    full = start + spent * 100 / pct
-                    # the first day's average swings too much to say anything
-                    if spent / 86400 > 1 and now < full < resets:
-                        when = datetime.fromtimestamp(full).astimezone()
-                        rows.append(("", Text(f"at this pace, full {when:%a %-d %H:%M}")))
+                rows.append((label, Text.assemble(self.bar(limit["used_percentage"]), tail)))
+                if full := fills(key, limit, reported, now):
+                    when = datetime.fromtimestamp(full).astimezone()
+                    rows.append(("", Text(f"at this pace, full {when:%a %-d %H:%M}")))
         else:
             header.append("  no status line has reported it yet", "dim")
         costs = [
@@ -177,20 +164,38 @@ class Usage(Static):
             partial = (f" ({len(costs)} reported)", "dim") if len(costs) < len(live) else ""
             value = Text.assemble(f"{len(live)} sessions · ", (f"≈${spent:.2f}", "bold"), partial)
             rows.append(("live", value))
-        own = self.session_rows(session, now) if session else []
+        own = self.own_rows(shown, now) if shown else []
         # one label width for both sections keeps their values aligned
         width = max(len(label) for label, _ in rows + own) if rows or own else 0
         parts: list[RenderableType] = [header, grid(rows, width)]
-        if session is not None:
-            title = safe(session.info.get("title", ""), "bold")
+        if shown is not None:
+            title = safe(shown.info.get("title", ""), "bold")
             title.no_wrap, title.overflow = True, "ellipsis"
             parts += ["", title, grid(own, width)]
         self.update(Group(*parts))
 
-    def session_rows(self, session: Item, now: float) -> list[tuple[str, Text]]:
-        info = session.info
+    def own_rows(self, shown: Item, now: float) -> list[tuple[str, Text]]:
+        """A session's use, or a subagent's: its transcript says less than a status line."""
+        info = shown.info
         if host := info.get("host"):
             return [("", Text(f"runs on {host}: its use stays there", "dim"))]
+        t = _totals.setdefault(shown.path, Totals(shown.path))
+        t.read()
+        fresh, written, cached, out = (kilo(sum(u[n] for u in t.usage.values())) for n in range(4))
+        tail = f" · {cached} cached, {written} written, {fresh} fresh in"
+        used = ("tokens", Text.assemble((f"{out} out", "bold"), (tail, "dim")))
+        if shown.kind != "session":
+            meta = transcript_meta(shown.path)
+            model = safe(str(info.get("model") or meta.get("model", "-")).removeprefix("claude-"))
+            if effort := info.get("effort"):
+                model.append_text(safe(f" · {effort} effort", "dim"))
+            activity = f"{len(t.usage)} requests · {len(t.tools)} tool calls"
+            if began := meta.get("opened"):
+                ended = now if info.get("state") == "running" else info.get("mtime") or now
+                activity += f" · ran {span(ended - datetime.fromisoformat(began).timestamp())}"
+            kind = info.get("agentType")
+            rows = [("type", safe(str(kind)))] if kind else []
+            return [*rows, ("model", model), used, ("activity", Text(activity, "dim"))]
         s = read_json(STATUS / f"{info['sid']}.json")
         model = (s.get("model") or {}).get("display_name")
         model = model or str(info.get("model", "")).removeprefix("claude-")
@@ -226,14 +231,8 @@ class Usage(Static):
                 (f"-{cost.get('total_lines_removed') or 0}", "red"),
             )
             rows.append(("cost", value))
-        t = _totals.setdefault(session.path, Totals(session.path))
-        t.read()
-        fresh, written, cached, out = (kilo(sum(u[n] for u in t.usage.values())) for n in range(4))
-        tail = f" · {cached} cached, {written} written, {fresh} fresh in"
-        rows.append(("tokens", Text.assemble((f"{out} out", "bold"), (tail, "dim"))))
         activity = f"{t.prompts} prompts · {len(t.usage)} requests · {len(t.tools)} tool calls"
-        rows.append(("activity", Text(activity, "dim")))
-        return rows
+        return [*rows, used, ("activity", Text(activity, "dim"))]
 
 
 class Preview(ModalScreen):
@@ -335,25 +334,26 @@ class Cctop(App):
         border-title-style: dim;
         padding: 0 1;
     }
-    SessionTree {
+    SessionList {
         height: 1fr;
         border: round $panel-lighten-2;
         border-title-color: $text-muted;
         border-title-style: dim;
-        padding: 0 1;
-        overflow-x: hidden;
+        padding: 0;
         scrollbar-size-vertical: 1;
         scrollbar-gutter: stable;
     }
-    SessionTree, Feed, Rows, Page {
+    Feed, Rows, Page {
         scrollbar-background: $surface;
         scrollbar-background-hover: $surface;
         scrollbar-background-active: $surface;
     }
-    SessionTree:focus { border: round $accent; }
-    SessionTree > .tree--guides, SessionTree > .tree--guides-hover { color: $panel-lighten-2; }
-    SessionTree > .tree--guides-selected, SessionTree > .tree--cursor { color: $accent; }
-    SessionTree:focus > .tree--cursor { color: $block-cursor-foreground; }
+    SessionList:focus { border: round $accent; }
+    SessionList > .option-list--option { padding: 0 1; }
+    /* a header is no dimmer for being a row the cursor skips */
+    SessionList > .option-list--option-disabled { color: $foreground; }
+    SessionList > .option-list--option-highlighted { color: $accent; }
+    SessionList:focus > .option-list--option-highlighted { color: $block-cursor-foreground; }
     #viewer { width: 1fr; }
     #info { height: auto; padding: 0 1; background: $boost; }
     Feed, Memory, #entry {
@@ -401,6 +401,7 @@ class Cctop(App):
         Binding(
             "a", "all", "Show finished", tooltip="also list finished workflows and idle subagents"
         ),
+        Binding("A", "earlier", "Other days", tooltip="also list the sessions closed before today"),
         Binding("slash", "filter", "Filter", tooltip="filter sessions by title, prompt or path"),
         Binding("r", "resume", "Resume", tooltip="resume the selected session in this terminal"),
         Binding(
@@ -441,6 +442,8 @@ class Cctop(App):
         self.console.push_theme(RichTheme({"markdown.code": "bold cyan"}))
         self.show_all = show_all
         self.live_only = live_only
+        self.earlier = False
+        self.groups: list[Item] = []
         self.hosts = hosts()
         # each host's live records, None while unreachable; one watcher thread per host writes it
         self.remote: dict[str, list[dict] | None] = {}
@@ -475,7 +478,7 @@ class Cctop(App):
                 return viewer.item is not None
             case "pager":
                 return self.cursor_transcript() is not None
-            case "all":
+            case "all" | "earlier":
                 return not self.live_only
             case "next(1)" | "next(-1)":
                 return bool(getattr(viewer.pane, "term", ""))
@@ -510,12 +513,7 @@ class Cctop(App):
         with Horizontal(id="main", classes="live" if self.live_only else ""):
             with Vertical(id="left"):
                 yield Input(id="filter", placeholder="filter by title, prompt or path")
-                tree: SessionTree = SessionTree("sessions")
-                tree.show_root = False
-                tree.auto_expand = False
-                tree.guide_depth = 3
-                tree.border_title = "sessions"
-                yield tree
+                yield SessionList(flat=self.live_only)
                 usage = Usage()
                 usage.border_title = "usage"
                 usage.display = recall("usage") == "shown"
@@ -525,8 +523,8 @@ class Cctop(App):
         yield Footer()
 
     @property
-    def sessions(self) -> SessionTree:
-        return self.query_one(SessionTree)
+    def sessions(self) -> SessionList:
+        return self.query_one(SessionList)
 
     @property
     def viewer(self) -> Viewer:
@@ -548,22 +546,22 @@ class Cctop(App):
     def on_mount(self) -> None:
         if self.list_width and not self.live_only:
             self.fit_list(self.list_width, self.size.width)
-        self.refresh_tree()
+        self.refresh_list()
         self.sessions.focus()
-        first = next((s for g in self.sessions.root.children for s in g.children), None)
-        nodes = list(self.sessions.root.children)[:1]
-        for node in nodes:
-            nodes += node.children
         # it opens on the longest wait on you, blocked before your turn, and says so
-        waits = [n for n in nodes if n.data and n.data.info.get("status") in ("waiting", "idle")]
+        waits = [
+            s
+            for s in walk(self.groups[0].children)
+            if s.info.get("status") in ("waiting", "idle") and not s.info["seen"]
+        ]
         if waits:
-            first = min(waits, key=lambda n: (n.data.info["urgency"], n.data.info["since"]))
-            i = first.data.info
+            first = min(waits, key=lambda s: (s.info["urgency"], s.info["since"]))
+            i = first.info
             self.notify(f"opened on the longest wait: {i['attention']} {age(i['since'])}")
-        if first:
-            # node lines exist only after the first layout
-            self.call_after_refresh(self.sessions.move_cursor, first)
-        self.set_interval(2, self.refresh_tree)
+            # the rows may come only with the first layout
+            if not self.sessions.go(first.key):
+                self.sessions.start = first.key
+        self.set_interval(2, self.refresh_list)
         self.set_interval(0.5, self.viewer.poll)
         # daemon threads, so an ssh still waiting on a host never holds up quitting
         for host in self.hosts:
@@ -574,76 +572,49 @@ class Cctop(App):
             self.remote[host] = fetch_remote(host)
             time.sleep(3)
 
-    def refresh_tree(self) -> None:
-        groups = scan(
+    def refresh_list(self) -> None:
+        now = time.time()
+        self.groups = scan(
             show_all=self.show_all,
             query=self.query_text,
             live_only=self.live_only,
             remote=dict(self.remote),
+            earlier=self.earlier,
+            seen=seen(),
         )
-        cursor = self.sessions.cursor_node
-        keys = [i.key for i in (cursor.data if cursor else None, self.cursor_session()) if i]
-        self.sync(self.sessions.root, groups)
-        nodes = list(self.sessions.root.children)
-        for node in nodes:
-            nodes += node.children
-        at = {n.data.key: n for n in nodes if n.data}
-        # the cursor follows its row, or the session that row was in, wherever the scan put it
-        node = next((at[k] for k in keys if k in at), None)
-        if node and node is not cursor:
-            up = node.parent
-            while up.parent:
-                up.expand()
-                up = up.parent
-            self.call_after_refresh(self.sessions.move_cursor, node)
-        asks = groups[0].info["asks"]
-        counts = " · ".join(f"{n} {word}" for word, n in asks.items())
-        self.sub_title = safe(counts).plain or "no live sessions"
-        self.sessions.border_title = "sessions +finished" if self.show_all else "sessions"
-        flat = list(walk(groups))
+        # a limit that fills before it resets asks to slow down: a row above the sessions
+        notices = []
+        warn = self.theme_variables.get("warning", "yellow").removeprefix("ansi_")
+        reported, limits = plan_limits(now) or (now, {})
+        for key, limit in limits.items():
+            if full := fills(key, limit, reported, now):
+                label = f"{RATE_LIMITS.get(key, key.replace('_', ' '))} limit"
+                when = datetime.fromtimestamp(full).astimezone()
+                pace = f"  {limit['used_percentage']:.0f}%, full {when:%a %-d %H:%M} at this pace"
+                notices.append(Text.assemble(("▲ ", warn), (label, "bold"), (pace, warn)))
+        self.sessions.fill(self.groups, notices)
+        live = self.groups[0].info
+        counts = " · ".join(f"{n} {word}" for word, n in live["asks"].items())
+        nothing = "nothing asks" if live["total"] else "no live sessions"
+        self.sub_title = safe(counts).plain or nothing
+        more = (("finished", self.show_all), ("earlier", self.earlier))
+        title = "sessions" + "".join(f" +{word}" for word, on in more if on)
+        # setting a title draws the whole panel again, changed or not
+        if self.sessions.border_title != title:
+            self.sessions.border_title = title
         current = self.viewer.item
         if current:
-            match = next((i for i in flat if i.key == current.key), None)
+            match = next((i for i in walk(self.groups) if i.key == current.key), None)
             if match:
                 self.viewer.update_item(match)
         self.refresh_footer()
         self.update_usage()
 
-    def sync(
-        self,
-        parent: TreeNode[Item],
-        items: list[Item],
-        *,
-        expanded: dict[str, bool] | None = None,
-    ) -> None:
-        expanded = {} if expanded is None else expanded
-        order = [n.data.key for n in parent.children if n.data]
-        if order != [i.key for i in items]:
-            # Reordering needs new nodes; keep the user's expanded and collapsed rows.
-            nodes = list(parent.children)
-            for node in nodes:
-                nodes += node.children
-                if node.data:
-                    expanded[node.data.key] = node.is_expanded
-            parent.remove_children()
-        existing = {n.data.key: n for n in parent.children if n.data}
-        for item in items:
-            node = existing.pop(item.key, None)
-            if node is None:
-                if self.live_only and item.kind != "group":
-                    # always open and without ▼: what runs under it comes and goes
-                    node = parent.add("", item, expand=True, allow_expand=False)
-                elif item.kind in ("group", "session", "workflow"):
-                    node = parent.add("", item, expand=expanded.get(item.key, item.expand))
-                else:
-                    node = parent.add_leaf("", item)
-            else:
-                node.data = item
-                node.refresh()
-            if node.allow_expand or self.live_only:
-                self.sync(node, item.children, expanded=expanded)
-        for node in existing.values():
-            node.remove()
+    def looked_at(self, session: Item | None) -> None:
+        """The owner looked at a session: its turn, or its close, asks nothing until it changes."""
+        if session and session.kind == "session":
+            look(session.info["sid"], self.groups[0].info["sids"])
+            self.refresh_list()
 
     def notify(self, message: str, **options: object) -> None:
         """Every notice as plain text: a path or an error in it is neither markup nor an escape."""
@@ -652,14 +623,14 @@ class Cctop(App):
     def show(self, item: Item | None, delay: float) -> None:
         viewer = self.viewer
         current = viewer.item
-        if item is None or item.kind == "group" or self.live_only:
+        if item is None or self.live_only:
             return
         # also when the cursor is back on the row shown: the row it passed must not open
         if self._pending:
             self._pending.stop()
         if current and current.key == item.key:
             return
-        # now, while the cursor is on it: by the time the timer fires it may be on a group
+        # now, while the cursor is on it: by the time the timer fires it may have moved on
         session = self.cursor_session()
         if delay:
             # the viewer's timer: a callback still queued when the app exits closes with it
@@ -667,18 +638,24 @@ class Cctop(App):
         else:
             viewer.open(item, session)
 
-    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[Item]) -> None:
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option_list is not self.sessions:
+            return
         # debounce, so holding j does not parse every transcript on the way
-        self.show(event.node.data, 0.12)
+        self.show(self.sessions.items.get(event.option.id), 0.12)
         self.refresh_footer()
         self.update_usage()
 
-    def on_tree_node_selected(self, event: Tree.NodeSelected[Item]) -> None:
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if event.option_list is not self.sessions:
+            return
         event.stop()
         if self.live_only:
             self.action_terminal()
         else:
-            self.show(event.node.data, 0)
+            item = self.sessions.items.get(event.option.id)
+            self.show(item, 0)
+            self.looked_at(item)
 
     def action_fullscreen(self) -> None:
         if self.screen.maximized:
@@ -687,6 +664,7 @@ class Cctop(App):
         else:
             self.screen.maximize(self.viewer, container=False)
             self.viewer.pane.focus()
+            self.looked_at(self.viewer.item)
 
     @property
     def opened(self) -> bool:
@@ -741,16 +719,15 @@ class Cctop(App):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         self.query_text = event.value
-        self.refresh_tree()
+        self.refresh_list()
 
     def on_input_submitted(self) -> None:
         self.sessions.focus()
 
     def cursor_session(self) -> Item | None:
-        node = self.sessions.cursor_node
-        while node and node.data and node.data.kind != "session":
-            node = node.parent
-        return node.data if node else None
+        """The session of the row under the cursor: itself, or the one it runs under."""
+        rows = self.sessions
+        return rows.items.get(rows.session_of[item.key]) if (item := rows.cursor) else None
 
     def action_resume(self, where: str = "here") -> None:  # noqa: C901, PLR0912
         item = self.cursor_session()
@@ -765,6 +742,7 @@ class Cctop(App):
         elif not Path(cwd).is_dir():
             self.notify(f"{tilde(cwd)} no longer exists", severity="error")
         elif where == "here":
+            self.looked_at(item)
             self.exit((cwd, info["sid"]))
         elif not (os.environ.get("TMUX") or shutil.which("ghostty")):
             self.notify("a new window needs tmux or ghostty", severity="warning")
@@ -790,10 +768,13 @@ class Cctop(App):
             if done.returncode:
                 error = done.stderr.strip() or f"{window[0]} opened no window"
                 self.notify(error, severity="error")
-            elif where == "fresh":
-                self.notify(f"starting {title} fresh in a new window")
-            else:
-                self.notify(f"resuming {title} in a new window")
+                return
+            self.notify(
+                f"starting {title} fresh in a new window"
+                if where == "fresh"
+                else f"resuming {title} in a new window"
+            )
+            self.looked_at(item)
 
     def action_terminal(self) -> None:  # noqa: C901, PLR0912
         item = self.cursor_session()
@@ -827,11 +808,15 @@ class Cctop(App):
             done = subprocess.run(go, capture_output=True, check=False, text=True)  # noqa: S603
             if done.returncode:
                 self.notify(done.stderr.strip() or "tmux did not switch", severity="error")
+            else:
+                self.looked_at(item)
         elif mac and tty.startswith("tty"):
             go = ["osascript", "-e", GHOSTTY_FOCUS, f"/dev/{tty}"]
             done = subprocess.run(go, capture_output=True, check=False, text=True)  # noqa: S603
             if done.returncode:
                 self.notify("no Ghostty window shows that session", severity="warning")
+            else:
+                self.looked_at(item)
         elif not (os.environ.get("NIRI_SOCKET") and record.exists()):
             self.notify("no window or tmux pane found for that session", severity="warning")
         else:
@@ -848,6 +833,7 @@ class Cctop(App):
                     ["niri", "msg", "action", "focus-window", "--id", str(wid)],  # noqa: S607
                     check=False,
                 )
+                self.looked_at(item)
             else:
                 gone = "niri did not answer" if out.returncode else "its window was closed"
                 self.notify(gone, severity="warning")
@@ -872,8 +858,7 @@ class Cctop(App):
 
     def cursor_transcript(self) -> Path | None:
         """The transcript of the row under the cursor, when it has one on this machine."""
-        node = self.sessions.cursor_node
-        item = node.data if node else None
+        item = self.sessions.cursor
         kinds = ("session", "subagent", "agent")
         return item.path if item and item.kind in kinds and item.path.is_file() else None
 
@@ -926,14 +911,22 @@ class Cctop(App):
         self.update_usage()
 
     def update_usage(self) -> None:
-        live = self.sessions.root.children[0].data if self.sessions.root.children else None
-        sessions = [i for i in walk(live.children) if i.kind == "session"] if live else []
-        self.query_one(Usage).update_for(self.cursor_session(), sessions)
+        live = [i for i in walk(self.groups[:1]) if i.kind == "session"]
+        item = self.sessions.cursor
+        # a subagent's row shows its own use; a workflow's or a shell's, its session's
+        own = item and item.kind in ("subagent", "agent")
+        self.query_one(Usage).update_for(item if own else self.cursor_session(), live)
 
     def action_all(self) -> None:
         self.show_all = not self.show_all
         self.notify("showing finished work" if self.show_all else "hiding finished work")
-        self.refresh_tree()
+        self.refresh_list()
+
+    def action_earlier(self) -> None:
+        if not self.live_only:
+            self.earlier = not self.earlier
+            self.notify("showing other days" if self.earlier else "hiding other days")
+            self.refresh_list()
 
     def action_page(self, direction: str) -> None:
         pane = self.viewer.pane

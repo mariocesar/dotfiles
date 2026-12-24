@@ -92,6 +92,7 @@ META_BYTES = 256_000
 META_LINE = re.compile(rb'^\{"type":"(?:custom-title|ai-title|last-prompt|cost-state)"')
 CWD = re.compile(rb'"cwd":"((?:[^"\\]|\\.)*)"')
 MODEL = re.compile(rb'"model":"(claude-[^"]+)"')
+BRANCH = re.compile(rb'"gitBranch":"((?:[^"\\]|\\.)*)"')
 # a fork copies its parent's records, first message id included, under its own timestamps
 FIRST_UUID = re.compile(rb'"uuid":"([0-9a-f-]{36})"')
 FIRST_TS = re.compile(rb'"timestamp":"([^"]+)"')
@@ -111,7 +112,7 @@ COST = {
 _meta_cache: dict[Path, tuple[tuple[int, float], dict]] = {}
 
 
-def transcript_meta(path: Path) -> dict:  # noqa: C901
+def transcript_meta(path: Path) -> dict:  # noqa: C901, PLR0912
     try:
         st = path.stat()
     except OSError:
@@ -130,13 +131,17 @@ def transcript_meta(path: Path) -> dict:  # noqa: C901
     if m := CWD.search(head) or CWD.search(tail):
         with contextlib.suppress(ValueError):
             meta["cwd"] = json.loads(b'"' + m.group(1) + b'"')
+    if branches := BRANCH.findall(tail) or BRANCH.findall(head):
+        with contextlib.suppress(ValueError):
+            meta["branch"] = json.loads(b'"' + branches[-1] + b'"')
     if models := MODEL.findall(tail) or MODEL.findall(head):
         meta["model"] = models[-1].decode()
     if usages := USAGE.findall(tail) or USAGE.findall(head):
         meta["context"] = sum(int(n) for n in usages[-1])
     if (first := FIRST_UUID.search(head)) and (opened := FIRST_TS.search(head)):
         meta["family"], meta["opened"] = first.group(1).decode(), opened.group(1).decode()
-    for raw in (head + b"\n" + tail).splitlines():
+    lines = (head + b"\n" + tail).splitlines()
+    for raw in lines:
         if not META_LINE.match(raw):
             continue
         try:
@@ -146,6 +151,17 @@ def transcript_meta(path: Path) -> dict:  # noqa: C901
         for key in ("customTitle", "aiTitle", "lastPrompt", *COST):
             if rec.get(key):
                 meta[key] = rec[key]
+    # where it stopped: the first line of what the agent last said, never from before a gap
+    for raw in reversed(lines if st.st_size <= 2 * META_BYTES else tail.splitlines()):
+        if b'"type":"assistant"' not in raw or b'"type":"text"' not in raw:
+            continue
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        if rec.get("type") == "assistant" and not rec.get("isSidechain") and (said := texts(rec)):
+            meta["lastReply"] = clip(said[-1].splitlines()[0], 200)
+            break
     _meta_cache[path] = (stamp, meta)
     return meta
 

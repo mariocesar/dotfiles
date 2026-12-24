@@ -1,10 +1,13 @@
 import re
 from collections.abc import Iterator
 from datetime import datetime
+from functools import cache
 import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import time
 
 from rich.cells import cell_len
 from rich.console import Console, RenderableType
@@ -29,11 +32,21 @@ from .records import (
     tag,
     tilde,
 )
-from .sessions import Item
+from .sessions import WIDE_NAME_MAX, Item
 
 
 INLINE_MAX = 60
-STATE_STYLE = {"running": "yellow", "done": "green", "silent": "dim"}
+# a session's colors: green is in flight, and what is finished has none
+STATE_STYLE = {"running": "green", "done": "", "silent": "dim"}
+# a state's mark in the list, in strokes heavy enough to catch the eye
+STATE_MARK = {
+    "blocked": "■",
+    "your turn": "❯",
+    "detached": "❯",
+    "running": "●",
+    "silent": "·",
+    "done": "✓",
+}
 
 
 # every control character but tab and newline, and the carriage return, which Text drops
@@ -200,7 +213,7 @@ def render_block(rec: dict, b: dict, mode: str) -> Iterator[RenderableType]:  # 
             head = Text.assemble(safe(name, "bold yellow"), " ", safe(arg).plain)
             if not full:
                 head.no_wrap, head.overflow = True, "ellipsis"
-            yield line(ts, "⏺", "bold yellow", head)
+            yield line(ts, "●", "bold yellow", head)
             if whole and name != "Bash":
                 # what an edit changed, what an agent was asked: under the call's text
                 yield from render_value(i, 11)
@@ -269,6 +282,7 @@ def render_value(v: object, indent: int = 2) -> Iterator[RenderableType]:
 WIDE_DIR_MAX = 32
 NOTE_MIN = 20  # the narrowest last prompt worth a column
 NAME_MIN = 12  # a name squeezed under this takes the room of a cell the row can do without
+CARD_MAX = WIDE_NAME_MAX + 7  # a card's first line: its mark, the widest name, its age
 
 
 def fit(text: str, width: int) -> str:
@@ -279,79 +293,66 @@ def fit(text: str, width: int) -> str:
 
 
 def row(  # noqa: C901, PLR0912, PLR0915
-    item: Item, room: int, indent: int, theme: dict[str, str]
+    item: Item, room: int, indent: int, theme: dict[str, str], hidden: int = 0
 ) -> Text:
-    """Its row for the room it has: state and age stay whole, the name gives way.
+    """Its row for the room it has: its mark and age stay whole, the name gives way.
 
-    indent is how much deeper it starts than its group's top rows; theme resolves the colors.
+    indent is how much deeper it starts than its group's top rows; hidden counts those folded.
     """
     # a title or a prompt is a record's text: cleaned before it is measured
     i = {k: safe(v).plain if isinstance(v, str) else v for k, v in item.info.items()}
     if item.kind == "group":
-        title = (i["title"], "bold green" if i["title"] == "live" else "bold")
-        label = Text.assemble(title, (f"  {i['count']}", "dim"))
+        label = Text.assemble((i["title"], "bold"), (f"  {i['count']}", "dim"))
         return label.append(*i["note"]) if label.cell_len + len(i["note"][0]) <= room else label
-    state = (f"{i.get('state', ''):<8}", STATE_STYLE.get(i.get("state"), ""))
-    stamp = i["since"] if i.get("live") else i.get("mtime")
-    ago = age(stamp) if stamp else "-"
-    when = (f"{ago:<5}", "dim")
+    ago = age(i["mtime"]) if i.get("mtime") else "-"
     name_style, extra = "", []
-    if item.kind == "workflow":
-        lead, name_style, name_w = ("▸ ", "bold magenta"), "bold", 23
-        cells = [state, (f"{i['progress']}  ", ""), when]
-        extra = cells[1:2]
-    elif item.kind == "agent":
-        lead, name_w = ("", ""), 29
-        cells = [(fit(clip(i["phase"], 10), 10) + " ", "dim"), state, when]
-        extra = cells[:1]
-    elif item.kind != "session":
-        lead = ("◇ ", "cyan") if item.kind == "subagent" else ("$ ", "green")
-        name_w, cells = 31, [state, when]
-    else:
-        longest, cwd = i["longest"], tilde(i.get("cwd", ""))
-        if live := i.get("live"):
-            # the theme's color for it; an ANSI theme's names are Rich's own behind a prefix
-            color = theme.get(i["color"], i["color"]).removeprefix("ansi_")
-            kind = "" if i["kind"] == "interactive" else i["kind"]
-            lead, name_style, name_w, dir_w, gap = ("● ", color), "bold", 25, 0, 2
-            cells = [(f"{i['attention']:<10}", color), (f"{kind:<4}", "dim"), when]
-            extra = cells[1:2]
-            waiting = i["waiting_for"]
-            note, note_style = (waiting, color) if waiting else (i.get("lastPrompt", ""), "")
+    if item.kind != "session":
+        # the filled circle is a session's: what runs under one has it in outline
+        mark = "○" if i["state"] == "running" else STATE_MARK[i["state"]]
+        state = (f"{mark} ", STATE_STYLE[i["state"]])
+        when = (f"{ago:>3}", "dim")
+        # what runs under a card ends where the cards do: marks and ages in one column
+        room = name_w = min(room, CARD_MAX - indent)
+        if item.kind == "workflow":
+            lead, name_style = ("▸ ", "bold"), "bold"
+            cells = [(f"{i['progress']} ", ""), state, when]
+            extra = cells[:1]
+        elif item.kind == "agent":
+            lead = ("", "")
+            cells = [(fit(clip(i["phase"], 10), 10) + " ", "dim"), state, when]
+            extra = cells[:1]
         else:
-            lead, name_w, dir_w, gap, cells = ("○ ", "dim"), 35, 15, 1, [when]
-            prompt = i.get("lastPrompt", "")
-            note, note_style = ("" if prompt == i["title"] else prompt), ""
-        narrow = dir_w
+            lead = ("◇ ", "") if item.kind == "subagent" else ("$ ", "")
+            cells = [state, when]
+    else:
+        when = (f"{ago:<5}", "dim")
+        longest, cwd = i["longest"], tilde(i.get("cwd", ""))
+        # closed today and not looked at since: the owner's to look at
+        unseen = i.get("seen") is False
+        lead = ("○ ", theme.get("warning", "yellow").removeprefix("ansi_") if unseen else "dim")
+        name_w, dir_w, cells = 35, 15, [when]
         spare = max(0, room + indent - 2 - name_w - dir_w - sum(len(t) for t, _ in cells))
-        # spare room goes first to the whole name, then the folder, the prompt, model and context
+        # spare room goes first to the whole name, then the folder, then the last prompt
         grow = min(spare, max(0, longest["name"] + 1 - name_w))
         # a nested row gives its extra indent back from its name, so the columns line up
         name_w, spare = name_w + grow - indent, spare - grow
-        want = max(0, min(longest["dir"], WIDE_DIR_MAX) + gap - dir_w)
-        if dir_w or min(spare, want) >= min(want, 12):
-            grow = min(spare, want)
-            dir_w, spare = dir_w + grow, spare - grow
-        usage_w = longest["usage"] + 2 if spare >= longest["usage"] + 2 + NOTE_MIN else 0
-        spare -= usage_w
-        fits = dir_w - gap
+        grow = min(spare, max(0, min(longest["dir"], WIDE_DIR_MAX) + 1 - dir_w))
+        fits = dir_w + grow - 1
         # a column that never grew shows the folder's own name
-        if dir_w == narrow:
+        if not grow:
             folder = clip(Path(cwd).name, fits)
         else:
             folder = cwd if len(cwd) <= fits else "…" + cwd[len(cwd) - fits + 1 :]
-        folder = (fit(fit(folder, fits), dir_w), "dim")
-        if live:
-            cells += [folder] if dir_w else []
-        else:
-            cells.insert(0, folder)
-            extra = [folder]
-        if usage_w:
-            cells.append((f"{i['usage']:<{usage_w}}", "dim"))
-        if note and spare >= (8 if note_style else NOTE_MIN):
-            cells.append((fit(clip(note, spare), spare).rstrip(), note_style))
-    if cells[-1] is when:
-        cells[-1] = (f"{ago:<4}", "dim")
+        folder = (fit(fit(folder, fits), fits + 1), "dim")
+        cells.insert(0, folder)
+        extra, spare = [folder], spare - grow
+        prompt = i.get("lastPrompt", "")
+        if prompt and prompt != i["title"] and spare >= NOTE_MIN:
+            cells.append((fit(clip(prompt, spare), spare).rstrip(), ""))
+        if cells[-1] is when:
+            cells[-1] = (f"{ago:<4}", "dim")
+    if hidden:
+        cells.append((f" +{hidden}", "dim"))
     left = room - len(lead[0]) - sum(cell_len(t) for t, _ in cells)
     for cell in extra:
         if left < NAME_MIN:
@@ -360,6 +361,86 @@ def row(  # noqa: C901, PLR0912, PLR0915
     name_w = max(2, min(name_w, left))
     name = (fit(clip(i["title"], name_w - 1), name_w - 1), name_style)
     return Text.assemble(lead, name, " ", *cells)
+
+
+@cache
+def nerd() -> bool:
+    """Whether the terminal is one known to carry the Nerd Font symbols: Ghostty embeds them."""
+    term = f"{os.environ.get('TERM', '')} {os.environ.get('TERM_PROGRAM', '')}"
+    if os.environ.get("TMUX"):
+        # inside tmux both are tmux's own: it knows the terminal of the client attached
+        asked = ["tmux", "display-message", "-p", "#{client_termname}"]
+        try:
+            done = subprocess.run(asked, capture_output=True, check=False, text=True, timeout=1)  # noqa: S603
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        term = done.stdout
+    return "ghostty" in term
+
+
+def where(i: dict) -> str:
+    """A session's project, and its branch or worktree when it is off the default one."""
+    # Nerd Font's branch and tree, or what any terminal draws in their place
+    on_branch, in_tree = ("\ue0a0", "\uf1bb") if nerd() else ("⎇", "wt")
+    if tree := i.get("worktree"):
+        # a worktree's folder is not the project: its repository is
+        project = i.get("repo") or Path(i.get("cwd", "")).name
+        return f"{project}  {in_tree} {tree}"
+    project, branch = Path(i.get("cwd", "")).name, i.get("branch", "")
+    # HEAD is what a transcript records outside a repository, and on a detached head
+    if branch in ("", "HEAD", "main", "master"):
+        return project
+    return f"{project}  {on_branch} {branch}"
+
+
+CONTEXT_FULL = 80  # percent, where the usage panel's bar turns red
+CACHE_SOON = 300  # seconds a prompt cache has left when its countdown starts
+RECACHE_MIN = 100_000  # tokens a cold start re-reads before a countdown is worth a mark
+WHERE_MAX = 28
+
+
+def card(
+    item: Item, room: int, where_w: int, theme: dict[str, str], hidden: int = 0
+) -> tuple[Text, Text]:
+    """A live session in two lines: who and its state, then where it runs and a hint."""
+    i = {k: safe(v).plain if isinstance(v, str) else v for k, v in item.info.items()}
+    warn = theme.get("warning", "yellow").removeprefix("ansi_")
+    # the theme's color for its state, until a look clears it
+    color = "dim" if i["seen"] else theme.get(i["color"], i["color"]).removeprefix("ansi_")
+    # context and cache show only when they ask something
+    marks = []
+    if i.get("context_pct", 0) >= CONTEXT_FULL:
+        marks.append((f"ctx {i['context_pct']:.0f}%  ", warn))
+    left = i.get("cache_until", 0) - time.time()
+    waits = i["status"] in ("waiting", "idle") and not i["seen"]
+    if waits and 0 < left < CACHE_SOON and i.get("recache", 0) >= RECACHE_MIN:
+        marks.append((f"cache {int(left // 60) + 1}m  ", warn))
+    if i["kind"] not in ("", "interactive"):
+        marks.append((f"{i['kind']}  ", "dim"))
+    state = f"{age(i['since']) if i['since'] else '-':>4}"
+    # a status cctop does not know has no mark: a dot and its own word
+    if not (lead := STATE_MARK.get(i["attention"])):
+        lead, state = "●", f"{fit(i['attention'], 9)} {state}"
+    # in a wide panel the age stays near the name, in one column for every card
+    wide = min(room, CARD_MAX - 4 + len(state))
+    # the name gives way last: a mark goes first, the least telling one before the others
+    while marks and wide - 3 - len(state) - sum(len(t) for t, _ in marks) < NAME_MIN:
+        marks.pop()
+    name_w = max(2, wide - 3 - len(state) - sum(len(t) for t, _ in marks))
+    name = (fit(clip(i["title"], name_w), name_w), "bold")
+    one = Text.assemble((f"{lead} ", color), name, " ", *marks, (state, color))
+    if waiting := i["waiting_for"]:
+        hint = (waiting, color)
+    else:
+        # it stopped: where the agent left it. Otherwise what it was asked
+        reply = i.get("lastReply", "") if i["status"] in ("idle", "detached") else ""
+        hint = (reply or i.get("lastPrompt", ""), "")
+    # one column for every card's project and branch
+    where_w = min(where_w, room // 2)
+    spot, under = (fit(where(i), where_w), "dim"), (f"+{hidden} " if hidden else "", "dim")
+    hint_w = max(0, room - 4 - where_w - len(under[0]))
+    two = Text.assemble("  ", spot, "  ", under, (fit(clip(hint[0], hint_w), hint_w), hint[1]))
+    return one, two
 
 
 # a shell's output is re-read whole on each write, so only its tail

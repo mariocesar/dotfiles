@@ -14,4 +14,7 @@ def recall(name: str) -> str:
 
 def remember(name: str, value: object) -> None:
     STATE.mkdir(parents=True, exist_ok=True)
-    (STATE / name).write_text(f"{value}\n")
+    # written beside it and renamed: another cctop reading it never gets half a file
+    fresh = STATE / f"{name}.{os.getpid()}"
+    fresh.write_text(f"{value}\n")
+    fresh.replace(STATE / name)

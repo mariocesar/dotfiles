@@ -8,14 +8,13 @@ from pathlib import Path
 import subprocess
 import time
 
-from .config import CLAUDE_DIR
+from .config import CLAUDE_DIR, recall, remember
 from .records import (
     WANTED,
     Totals,
     _totals,
     clip,
     is_prompt,
-    kilo,
     mtime,
     read_json,
     read_jsonl,
@@ -34,7 +33,7 @@ FADE_SECS = 3600
 ATTENTION = {
     "waiting": ("blocked", "error", 0, True),
     "idle": ("your turn", "warning", 1, False),
-    "busy": ("working", "success", 2, False),
+    "busy": ("running", "success", 2, False),
     # busy with nothing written for a while, and a background job nobody watches
     "silent": ("silent", "dim", 2, False),
     "detached": ("detached", "cyan", 3, False),
@@ -63,9 +62,19 @@ class Item:
     expand: bool = True
 
 
+# when each subagent's transcript got its first record
+_began: dict[Path, str] = {}
+
+
 def scan_subagents(base: Path, *, show_all: bool) -> list[Item]:
     items = []
-    for f in sorted((base / "subagents").glob("agent-*.jsonl"), key=lambda p: mtime(p) or 0):
+    files = list((base / "subagents").glob("agent-*.jsonl"))
+    for f in files:
+        # read once: a running transcript changes between scans, its first record does not
+        if f not in _began and (opened := transcript_meta(f).get("opened")):
+            _began[f] = opened
+    # in the order they started, so a write moves none; one with no record yet lists last
+    for f in sorted(files, key=lambda p: (_began.get(p, "~"), p.name)):
         mt = mtime(f) or 0
         if time.time() - mt > FADE_SECS and not show_all:
             continue
@@ -152,16 +161,17 @@ def held_outputs(pid: object) -> set[str] | None:
 def scan_shells(session: Item, *, show_all: bool) -> list[Item]:
     """A live session's background shells, named by the Bash call that started each."""
     tasks = TASKS / session.path.parent.name / session.path.stem / "tasks"
-    files = [f for f in tasks.glob("b*.output") if not f.is_symlink()]
+    files = {f.stem: f for f in tasks.glob("b*.output") if not f.is_symlink()}
     if not files:
         return []
     totals = _totals.setdefault(session.path, Totals(session.path))
     totals.read()
     held = held_outputs(session.info.get("pid"))
     items = []
-    for f in sorted(files, key=lambda p: mtime(p) or 0):
-        # a foreground command's file is not in it, and goes away when the command returns
-        if not (call := totals.shells.get(f.stem)):
+    # in the order they were started: a shell that writes must not move in the list
+    for stem, call in totals.shells.items():
+        # a foreground command's file is not in the shells, and goes when the command returns
+        if not (f := files.get(stem)):
             continue
         mt = mtime(f) or 0
         running = time.time() - mt < RUNNING_SECS if held is None else str(f) in held
@@ -249,10 +259,23 @@ def live_records() -> list[dict]:
     return [s for s in records if alive(s.get("pid")) and "sessionId" in s]
 
 
+# the last input each session's status line got, saved by keep-status
+STATUS = CLAUDE_DIR / "keep-status"
+
+
 def scan_live(*, show_all: bool) -> list[Item]:
     sessions = []
     for item in live_items(live_records()):
         item.info = {**transcript_meta(item.path), **item.info}
+        report = read_json(STATUS / f"{item.info['sid']}.json")
+        cache, work = report.get("prompt_cache") or {}, report.get("workspace") or {}
+        item.info.update(
+            context_pct=(report.get("context_window") or {}).get("used_percentage") or 0,
+            cache_until=cache.get("expires_at") or 0,
+            recache=cache.get("recache_tokens_if_cold") or 0,
+            worktree=work.get("git_worktree") or "",
+            repo=(work.get("repo") or {}).get("name") or "",
+        )
         base = item.path.with_suffix("")
         item.children = [
             *scan_subagents(base, show_all=show_all),
@@ -357,9 +380,39 @@ def nest_forks(items: list[Item]) -> list[Item]:
 WIDE_NAME_MAX = 40
 
 
-def scan(
-    *, show_all: bool, query: str, live_only: bool, remote: dict[str, list[dict] | None]
+def midnight() -> float:
+    """Where today starts, by the local clock."""
+    return datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def seen() -> dict[str, float]:
+    """When the owner last looked at each session of today's work, as cctop keeps it."""
+    pairs = (line.split() for line in recall("seen").splitlines())
+    return {sid: float(at) for sid, at in pairs}
+
+
+def look(sid: str, live: set[str]) -> None:
+    """Keeps that the owner looked at a session now; what is not today's work is dropped."""
+    start = midnight()
+    kept = {
+        s: at
+        for s, at in seen().items()
+        if s in live
+        or any((mtime(f) or 0) >= start for f in (CLAUDE_DIR / "projects").glob(f"*/{s}.jsonl"))
+    }
+    remember("seen", "\n".join(f"{s} {at}" for s, at in {**kept, sid: time.time()}.items()))
+
+
+def scan(  # noqa: C901, PLR0913
+    *,
+    show_all: bool,
+    query: str,
+    live_only: bool,
+    remote: dict[str, list[dict] | None],
+    earlier: bool,
+    seen: dict[str, float],
 ) -> list[Item]:
+    """The list's groups: live, closed today, and the other days when asked for."""
     live = scan_live(show_all=show_all)
     live += [i for host, records in remote.items() for i in live_items(records or [], host=host)]
     live.sort(key=lambda i: i.info["started"])
@@ -367,13 +420,18 @@ def scan(
         status = item.info["status"]
         # a status cctop does not know shows as itself and asks nothing
         word, color, urgency, blink = ATTENTION.get(status, (status, "", 3, False))
-        item.info.update(attention=word, color=color, urgency=urgency, blink=blink)
+        # a look since it stopped clears its ask; blocked never: it stalls until answered
+        looked = status == "idle" and seen.get(item.info["sid"], 0) >= item.info["since"]
+        item.info.update(attention=word, color=color, urgency=urgency, blink=blink, seen=looked)
     # counted before the filter, most urgent first
     asks: dict[str, int] = {}
     for item in sorted(live, key=lambda i: i.info["urgency"]):
-        asks[item.info["attention"]] = asks.get(item.info["attention"], 0) + 1
+        if not item.info["seen"]:
+            asks[item.info["attention"]] = asks.get(item.info["attention"], 0) + 1
+    sids = {i.info["sid"] for i in live}
     down = " ".join(host for host, records in remote.items() if records is None)
     sections = [("live", (f"  {down} unreachable" if down else "", "red"), live)]
+    terms = query.casefold().split()
     if live_only:
         # what needs you first, longest waiting on top
         live.sort(key=lambda i: (i.info["urgency"], i.info["since"]))
@@ -381,29 +439,34 @@ def scan(
             item.children = [c for c in item.children if c.info["state"] != "done"]
     else:
         # a terminal showing a background job is that job, not a finished session
-        running = {i.info["sid"] for i in live} | {i.info["terminal"] for i in live}
-        kept = read_json(CLAUDE_DIR / "settings.json").get("cleanupPeriodDays", 30)
-        sections.append(("recent", (f"  kept {kept} days", "dim"), scan_recent(running)))
-    terms = query.casefold().split()
+        running = sids | {i.info["terminal"] for i in live}
+        closed, start = scan_recent(running), midnight()
+        today = [s for s in closed if s.info["mtime"] >= start]
+        for s in today:
+            s.info["seen"] = seen.get(s.info["sid"], 0) >= s.info["mtime"]
+        sections.append(("closed today", ("", ""), today))
+        # other days are not today's work: listed when asked for, and where a filter looks too
+        if earlier or terms:
+            kept = read_json(CLAUDE_DIR / "settings.json").get("cleanupPeriodDays", 30)
+            rest = [s for s in closed if s.info["mtime"] < start]
+            sections.append(("earlier", (f"  kept {kept} days", "dim"), rest))
     groups = []
     for name, note, listed in sections:
         sessions = listed if live_only else nest_forks(listed)
         shown = [s for s in sessions if all(t in search_text(s) for t in terms)]
         rows = [s for s in walk(shown) if s.kind == "session"]
-        for s in rows:
-            model = str(s.info.get("model", "")).removeprefix("claude-")
-            s.info["usage"] = f"{model} {kilo(s.info['context'])}" if "context" in s.info else model
         # a wide panel aligns each group's columns to its longest values
         longest = {
             "name": min(WIDE_NAME_MAX, max((len(s.info["title"]) for s in rows), default=0)),
             "dir": max((len(tilde(s.info.get("cwd", ""))) for s in rows), default=0),
-            "usage": max((len(s.info["usage"]) for s in rows), default=0),
         }
         for s in rows:
             s.info["longest"] = longest
         total = sum(s.kind == "session" for s in walk(sessions))
         count = f"{len(rows)}" if not terms else f"{len(rows)}/{total}"
-        info = {"title": name, "count": count, "note": note, "asks": asks}
+        info = {"title": name, "count": count, "note": note, "total": total}
+        # of every live session, whatever the filter leaves listed
+        info |= {"asks": asks, "sids": sids}
         groups.append(Item(f"G:{name}", "group", CLAUDE_DIR, info, shown))
     return groups
 

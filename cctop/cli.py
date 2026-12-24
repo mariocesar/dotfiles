@@ -34,7 +34,7 @@ import click
     "--live",
     "live_only",
     is_flag=True,
-    help="only live sessions, blocked first, then waiting for you, then working",
+    help="only live sessions, blocked first, then waiting for you, then running",
 )
 @click.pass_context
 def main(
@@ -98,14 +98,14 @@ def some_kinds(_ctx: click.Context, _param: click.Parameter, value: str | None) 
 def list_live(since: float | None) -> None:
     """Print the live sessions, one line each: state, age, project, title, id.
 
-    Blocked first, then waiting for you, then working, then finished ones with --since.
+    Blocked first, then waiting for you, then running, then finished ones with --since.
     """
     from .records import age  # noqa: PLC0415
     from .render import safe  # noqa: PLC0415
     from .sessions import fetch_remote, hosts, scan, scan_recent, walk  # noqa: PLC0415
 
     remote = {host: fetch_remote(host) for host in hosts()}
-    (group,) = scan(show_all=False, query="", live_only=True, remote=remote)
+    (group,) = scan(show_all=False, query="", live_only=True, remote=remote, earlier=False, seen={})
     if note := group.info["note"][0].strip():
         print(f"cctop: {note}", file=sys.stderr)
     sessions = group.children
