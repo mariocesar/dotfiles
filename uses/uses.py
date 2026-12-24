@@ -200,8 +200,9 @@ for bucket, title in buckets:
     Text(
         "---\n"
         f"repo: {REPO.removeprefix('https://')}\n"
-        f"commit: {COMMIT_SHORT}\n"
-        f"commit_full: {COMMIT_FULL}\n"
+        # Quoted: YAML reads a hash like 6057e67 as a number
+        f'commit: "{COMMIT_SHORT}"\n'
+        f'commit_full: "{COMMIT_FULL}"\n'
         f"commit_date: {COMMIT_DATE}\n"
         "---"
     )
