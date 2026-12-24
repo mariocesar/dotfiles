@@ -201,7 +201,9 @@ def texts(rec: dict) -> list[str]:
 def is_prompt(rec: dict, text: str) -> bool:
     """Typed by the owner: plain text, or a slash command, which arrives wrapped in tags."""
     entry = user_entry(rec, text)
-    return bool(entry and entry[0] == "me" and not text.startswith("[Request interrupted"))
+    # an interruption and a ! command are the owner's too, and ask the agent nothing
+    aside = ("[Request interrupted", "<bash-input>")
+    return bool(entry and entry[0] == "me" and not text.startswith(aside))
 
 
 # who wrote an entry, or what it is, in the order a search shows them
