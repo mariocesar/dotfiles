@@ -1,0 +1,16 @@
+#!/bin/sh
+# Commit the staged changes, starting from a message drafted by a local model.
+set -eu
+
+git rev-parse --git-dir >/dev/null
+
+if git diff --staged --quiet; then
+    echo "suggest-commit-message: nothing is staged" >&2
+    exit 1
+fi
+
+# Thinking took 5 min for the same message; the 4096 default context drops the start of big diffs
+message=$(git diff --staged | llm -m local -o think false -o num_ctx 16384 \
+    -s "Write a git commit message for this patch. Return only the message: a short imperative subject line under 60 characters, no prefix, no quotes, no code fences.")
+
+git commit --edit -m "$message"

@@ -96,22 +96,6 @@ function guntracked() {
   git ls-files --others | grep -v -E "\.venv|\.pyc|\..+_cache|\.terraform|node_modules|.cache"
 }
 
-# Commit the staged changes, starting from a message drafted by a local model.
-function suggest-commit-message() {
-  _assert_inside_git || return 1
-
-  if [ -z "$(git diff --staged)" ]; then
-    echo "Error: No staged content to commit."
-    return 1
-  fi
-
-  # Thinking took 5 min for the same message; the 4096 default context drops the start of big diffs
-  local commit_message=$(git diff --staged | llm -m local -o think false -o num_ctx 16384 \
-    -s "Write a git commit message for this patch. Return only the message: a short imperative subject line under 60 characters, no prefix, no quotes, no code fences.")
-
-  git commit --edit -m "$commit_message"
-}
-
 # === Network ===
 
 # Look up every common DNS record type of a domain.
@@ -144,23 +128,6 @@ function docker-volume-ls() {
   _assert_arguments_provided "docker-volume-ls <volume>" "$@" || return 1
 
   docker run --rm -v ${1}:/data -it alpine find /data -type f
-}
-
-# Remove unused Docker containers, images, networks, volumes and build cache.
-function docker-prune() {
-  echo "→ Remove unused containers, images and networks older than 24h, all unused anonymous volumes, and the build cache of every buildx builder"
-
-  (
-    set -ex
-    docker system prune --all --force --filter until=24h
-    docker volume prune --force
-    # no until filter: recently touched records anchor whole chains of old layers, so it matched nothing
-    for builder in $(docker buildx ls --format json | jq -r .Name); do
-      docker buildx inspect --bootstrap "$builder" >/dev/null
-      docker buildx prune --builder "$builder" --all --force
-      docker buildx stop "$builder"
-    done
-  )
 }
 
 # === Text ===
