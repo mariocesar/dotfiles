@@ -43,8 +43,10 @@ its first word, and ask when it could be two of them:
    advisor briefed vaguely answers with what any senior engineer would say.
 2. **Select.** Usually two to four advisors. Tell the user who and why, and why
    not the nearest ones you left out, with the cost estimate. A set that agrees
-   in advance teaches little: include a lens that will question the goal. Start
-   without waiting unless the notebook says a run this size needs asking first.
+   in advance teaches little: include a lens that will question the goal. A lens
+   the goal needs and no row covers goes to a specialist with no persona, as
+   `getting-advice.md` describes. Start without waiting unless the notebook says
+   a run this size needs asking first.
 3. **Ask the user what the advisors would ask.** A few questions whose answers
    would change the advice: who uses this, how often, what hurts today. Advice
    given without them has been unanimous and wrong. If nobody is there to
@@ -92,9 +94,9 @@ invents sources and a voice.
 
 ## Limits
 
-- **A model, not the person.** Every report starts with the line that says so.
-  Never present what an advisor wrote as what the person thinks or said, and
-  never invent a quotation or a fact about them.
+- **A model, not the person.** An advisor's report starts with the line that
+  says so. Never present what an advisor wrote as what the person thinks or
+  said, and never invent a quotation or a fact about them.
 - **Voice.** A report may be written in the person's voice, as the profile
   describes it, to make it easier to read. It is never sent, posted or
   published as the person's words: voiced reports stay in the user's notebooks,
