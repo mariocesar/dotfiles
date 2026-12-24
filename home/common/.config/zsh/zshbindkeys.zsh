@@ -23,7 +23,7 @@ bindkey "\e[1;5C" forward-word
 bindkey "\e[1;5D" backward-word
 
 fd_picker_opts=(--hidden --exclude .git --exclude .venv --exclude '.cache_*' --exclude node_modules)
-# also used by fzf-edit in ~/.aliases
+# also used by fzf-edit in functions.zsh
 fzf_file_preview=(--preview 'bat --color=always --style=numbers --line-range=:500 -- {}' --preview-window 'right,60%,border-left')
 
 # fzf's ^T offers the same set as ^P; the empty alt-c command keeps fzf from binding it, ^G does that job

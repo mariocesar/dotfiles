@@ -1,31 +1,5 @@
 # vim: set filetype=zsh :
 
-# === Helpers ===
-
-function assert_arguments_provided() {
-  # Usage: assert_arguments_provided "<usage>" "$@" || return 1
-  local usage=$1
-  shift
-  if [ $# -eq 0 ]; then
-    echo "Usage: $usage"
-    return 1
-  fi
-}
-
-function assert_inside_git() {
-  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    echo "Error: Not inside a git repository."
-    return 1
-  fi
-}
-
-function run_with_aliases() {
-  # "$@" skips aliases: they expand only at parse time and unquoted, hence the eval
-  local cmd=${(q)1}
-  (( $+aliases[$1] )) && cmd=$1
-  eval "$cmd" "${(@q)@[2,-1]}"
-}
-
 # === Editor ===
 
 alias vim=nvim
@@ -47,14 +21,6 @@ alias cd..='cd ..'
 alias ..='cd ..'
 alias ...='cd ../..'
 
-function cleanup() {
-  (
-    set -ex
-    find . -type d -name __pycache__ -prune -exec rm -rf {} +
-    find . -type f \( -name .DS_Store -o -name "*.pyc" \) -delete
-  )
-}
-
 alias b='browser'
 
 # === Per-OS ===
@@ -64,145 +30,22 @@ if [[ $OSTYPE == darwin* ]]; then
   alias copy=pbcopy
   alias lan-ip='ipconfig getifaddr en0'
 else
-  function o() { setsid -f xdg-open "$@" >/dev/null 2>&1; }
   alias copy=wl-copy
   alias lan-ip="ip -4 route get 1 | awk '{print \$7; exit}'"
-
-  # Toggle; setsid makes inhibit a group leader, so killing the group takes sleep too
-  function caffeinate() {
-    local pid=$(pgrep -xf 'systemd-inhibit --what=sleep --why=remote work sleep infinity')
-    if [[ -n $pid ]]; then
-      kill -- -"$pid" && echo "caffeinate off"
-    else
-      setsid -f systemd-inhibit --what=sleep --why="remote work" sleep infinity >/dev/null
-      echo "caffeinate on"
-    fi
-  }
 fi
 
 # === Search ===
 
 alias grep='grep --color=auto'
 
-function fzf-edit() {
-  # Usage: find . -type f | fzf-edit
-  fzf --prompt='edit> ' $fzf_file_preview --bind 'enter:become(nvim -- {})'
-}
-
-function fzfcopy() {
-  fzf --multi | copy
-}
-
-function here() {
-  # Usage here -p|--project, return the project name based on path.
-  local dir="$PWD"
-
-  case "$1" in -p|--project)
-    while [ -n "$dir" ] && [ ! -e "$dir/.git" ]; do dir="${dir%/*}"; done ;;
-  esac
-
-  basename "${dir:-$PWD}"
-}
-
-function _here() { _arguments '(-p --project)'{-p,--project}'[return the projects name based on path]'; }
-compdef _here here
-
 # === Git ===
 
 alias gitk-branches='gitk --all --simplify-by-decoration'
-
-function amend() {
-  # Usage: amend [commit message]; without one the editor opens
-  assert_inside_git || return 1
-
-  if (( $# )); then
-    git commit --amend -m "$*"
-  else
-    git commit --amend
-  fi
-}
-
-function gchanged() {
-  # List changed and created files under the current directory
-  assert_inside_git || return 1
-
-  {
-    git diff --name-only --relative HEAD
-    git ls-files --others --exclude-standard
-  } | sort -u
-}
-
-function guntracked() {
-  # Lista untracked/ignored files from the current repo
-  assert_inside_git || return 1
-
-  git ls-files --others | grep -v -E "\.venv|\.pyc|\..+_cache|\.terraform|node_modules|.cache"
-}
-
-function suggest-commit-message() {
-  assert_inside_git || return 1
-
-  if [ -z "$(git diff --staged)" ]; then
-    echo "Error: No staged content to commit."
-    return 1
-  fi
-
-  # Thinking took 5 min for the same message; the 4096 default context drops the start of big diffs
-  local commit_message=$(git diff --staged | llm -m local -o think false -o num_ctx 16384 \
-    -s "Write a git commit message for this patch. Return only the message: a short imperative subject line under 60 characters, no prefix, no quotes, no code fences.")
-
-  git commit --edit -m "$commit_message"
-}
 
 # === Network ===
 
 alias public-ip="dig +short txt ch whoami.cloudflare @1.0.0.1 | awk -F'\"' '{ print \$2 }'"
 alias public-ip6="dig -6 TXT +short o-o.myaddr.l.google.com @ns1.google.com | awk -F'\"' '{ print \$2 }'"
-
-function dig-all() {
-  assert_arguments_provided "dig-all <domain>" "$@" || return 1
-
-  # ANY is refused (RFC 8482), so ask per type
-  local type
-  for type in A AAAA CNAME MX NS TXT SOA CAA; do
-    dig +noall +answer "$1" $type
-  done
-}
-
-# === Docker ===
-
-function docker-stop-all() {
-  local ids=($(docker ps -q))
-  if (( ! $#ids )); then
-    echo "No running containers."
-    return
-  fi
-
-  docker ps
-  docker stop $ids
-}
-
-function docker-volume-ls() {
-  assert_arguments_provided "docker-volume-ls <volume>" "$@" || return 1
-
-  docker run --rm -v ${1}:/data -it alpine find /data -type f
-}
-
-function docker-prune() {
-  echo "→ Remove unused containers, images and networks older than 24h, all unused anonymous volumes, and the build cache of every buildx builder"
-
-  (
-    set -ex
-    docker system prune --all --force --filter until=24h
-    docker volume prune --force
-    # no until filter: recently touched records anchor whole chains of old layers, so it matched nothing
-    for builder in $(docker buildx ls --format json | jq -r .Name); do
-      docker buildx inspect --bootstrap "$builder" >/dev/null
-      docker buildx prune --builder "$builder" --all --force
-      docker buildx stop "$builder"
-    done
-  )
-}
 
 # === Terraform ===
 
@@ -212,30 +55,6 @@ alias tfplan='terraform plan -lock=false'
 # === Text ===
 
 alias makepassword='pwgen -y -n 18 1'
-
-function urlencode() {
-  assert_arguments_provided "urlencode <text>" "$@" || return 1
-
-  python3 -c '
-import sys
-import urllib.parse
-print(urllib.parse.quote(sys.argv[1], safe=""))
-' "$*"
-}
-
-function base64encode() {
-  assert_arguments_provided "base64encode <text>" "$@" || return 1
-
-  python3 -c '
-import base64
-import sys
-print(base64.b64encode(sys.argv[1].encode("utf8")).decode())
-' "$*"
-}
-
-function emojis() {
-  echo "👍😄🎉💻🔥🚀🌟🌈🌺🍕🎶📚🌞🌍🍦🏆"
-}
 
 # === Shell ===
 
@@ -250,65 +69,3 @@ alias watch=viddy-watch
 
 # Glance timer: https://github.com/mariocesar/glance-timer
 alias gt=glance-timer
-
-function keeptrying() {
-  # Run a command until it succeeds, then ring the bell; -c clears before each try
-  local -a clear_each every=(-s 2)
-  zparseopts -D -F -K - c=clear_each s:=every || return 1
-  assert_arguments_provided "keeptrying [-c] [-s <secs>] [-] <command>" "$@" || return 1
-
-  while true; do
-    if (( $#clear_each )); then
-      clear
-      echo "\$ $*"
-    fi
-    if run_with_aliases "$@"; then
-      printf '\a'
-      return
-    fi
-    print -P "Failed at %D{%T}, trying again in ${every[2]}s"
-    sleep $every[2] || return 1
-  done
-}
-
-function keepchecking() {
-  # Run a command until its output changes, then show what changed and ring the bell
-  local -a every=(-s 2)
-  zparseopts -D -F -K - s:=every || return 1
-  assert_arguments_provided "keepchecking [-s <secs>] [-] <command>" "$@" || return 1
-
-  local before after
-  before=$(run_with_aliases "$@" 2>&1)
-  print -r -- "$before"
-
-  while true; do
-    print -nP "\r\e[KLast check %D{%T}, every ${every[2]}s"
-    sleep $every[2] || return 1
-    after=$(run_with_aliases "$@" 2>&1)
-    if [[ "$after" != "$before" ]]; then
-      print -P '\r\e[KChanged at %D{%T}'
-      # sed drops git's header; one hunk holds the whole output
-      git -c color.diff.old='red strike' diff --no-index --no-ext-diff --text \
-        --color=always --word-diff=color -U1000000 \
-        =(print -r -- "$before") =(print -r -- "$after") | sed '1,/@@/d'
-      printf '\a'
-      return
-    fi
-  done
-}
-
-function truecolor() {
-  awk 'BEGIN{
-    s="/\\/\\/\\/\\/\\"; s=s s s s s s s s;
-    for (colnum = 0; colnum<77; colnum++) {
-      r = 255-(colnum*255/76);
-      g = (colnum*510/76);
-      b = (colnum*255/76);
-      if (g>255) g = 510-g;
-      printf "\033[48;2;%d;%d;%dm", r,g,b;
-      printf "\033[38;2;%d;%d;%dm", 255-r,255-g,255-b;
-      printf "%s\033[0m", substr(s,colnum+1,1);
-    }
-    printf "\n";
-  }'
-}

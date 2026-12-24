@@ -179,6 +179,20 @@ for bucket, title in buckets:
     bucket_scripts.append((title, entries))
     script_count += len(entries)
 
+bucket_functions: list[tuple[str, list[tuple[str, str, str]]]] = []
+
+for bucket, title in buckets:
+    functions: list[tuple[str, str, str]] = []
+    for path in tracked_files(f"home/{bucket}/.config/zsh"):
+        text = path.read_text()
+        target = repo_url(str(path.relative_to(ROOT_DIR)))
+        # The sentence sits directly above; a _ prefix marks a helper.
+        for match in re.finditer(r"^# (.+)\nfunction ([^_\s]\S*)\(\) \{", text, re.MULTILINE):
+            line = text.count("\n", 0, match.start(2)) + 1
+            functions.append((match[2], f"{target}#L{line}", match[1]))
+    if functions:
+        bucket_functions.append((title, sorted(functions)))
+
 
 # ── Frontmatter & status line ───────────────────────────────────────────────
 
@@ -202,6 +216,7 @@ for bucket, title in buckets:
                 (f"{len(highlights)} highlights", "#highlights"),
                 ("environment", "#environment"),
                 (f"{script_count} scripts", "#scripts"),
+                (f"{sum(len(f) for _, f in bucket_functions)} shell functions", "#shell-functions"),
                 (f"{len(dms_plugins)} dms plugins", "#extensions"),
                 (f"{len(claude_skills)} claude skills", "#extensions"),
                 (f"{len(mise_tools)} mise tools", "#tools-installed-with-mise"),
@@ -462,6 +477,16 @@ li(code("service") + "invoked by a systemd user service") >> stdout
 li(code("launcher") + "has an entry in the app launcher") >> stdout
 li(code("tmux") + "wired into tmux.conf") >> stdout
 li(code("dms") + "backend for a DankMaterialShell plugin") >> stdout
+
+
+# ── Shell functions ─────────────────────────────────────────────────────────
+
+h2("Shell functions") >> stdout
+
+for title, functions in bucket_functions:
+    th(title, "") >> stdout
+    for name, target, about in functions:
+        tr(a(name, target), about) >> stdout
 
 
 # ── Extensions (DMS plugins + Claude Code skills) ───────────────────────────

@@ -38,3 +38,13 @@ is in `AGENTS.md`; how its Python is written is in `docs/python.md`.
 - A uv script that serves a page carries its HTML, CSS and JS inside, so it
   stays one file. The page follows `docs/ui.md`.
 - Ctrl+C exits quietly, without a traceback.
+
+## Shell functions
+
+- They live in `home/common/.config/zsh/functions.zsh`, or in `linux.zsh` and
+  `macos.zsh` for one OS. `.aliases` holds only aliases.
+- A function is small enough not to deserve a file. One that grows becomes a
+  script, unless it needs the shell itself, as `keepchecking` needs its aliases.
+- Directly above it goes one sentence saying what it does, as on line 2 of a
+  script. `uses/uses.py` publishes it, and skips a function without it.
+- A helper starts with `_`: it gets its sentence too, but is never published.

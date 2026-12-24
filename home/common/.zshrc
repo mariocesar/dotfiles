@@ -25,6 +25,7 @@ source ~/.config/zsh/zshbindkeys.zsh
 
 # Platform; before compinit
 load_if_exists ~/.config/zsh/macos.zsh
+load_if_exists ~/.config/zsh/linux.zsh
 
 # Completion
 autoload -Uz compinit && compinit
@@ -42,8 +43,9 @@ source ~/.config/zsh/zshcompletion.zsh
 source ~/.config/zsh/zshfzftab.zsh
 load_if_exists ~/.bun/_bun
 
-# Aliases and functions
+# Aliases first; functions expand them when read
 load_if_exists ~/.aliases
+load_if_exists ~/.config/zsh/functions.zsh
 
 # Per-machine
 load_if_exists ~/.zshrc.$(hostname)
