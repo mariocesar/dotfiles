@@ -252,12 +252,16 @@ function keeptrying() {
   fi
   assert_arguments_provided "keeptrying [-c] <command>" "$@" || return 1
 
+  # Aliases expand only at parse time and unquoted, hence the eval
+  local cmd=${(q)1}
+  (( $+aliases[$1] )) && cmd=$1
+
   while true; do
     if ((clear_each)); then
       clear
       echo "\$ $*"
     fi
-    "$@" && break
+    eval "$cmd" "${(@q)@[2,-1]}" && break
     echo "Trying again in 2s"
     sleep 2
   done
