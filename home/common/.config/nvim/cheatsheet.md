@@ -58,7 +58,8 @@ Full message expands under the cursor line automatically, with rule code and
 |                             |                                                                         |
 | --------------------------- | ----------------------------------------------------------------------- |
 | `,e`                        | Toggle the tree on the left (Neovide opens it on a project start)       |
-| `<CR>` · double-click       | Open file beside the tree · expand / collapse folder                    |
+| click · `<Space>`           | Preview file, the next one replaces it · expand / collapse folder       |
+| double-click · `<CR>`       | Open file beside the tree and keep it                                   |
 | `<C-v>` · `<C-x>` · `<C-t>` | Open in a vertical split · horizontal split · new tab                   |
 | `-`                         | Up a directory                                                          |
 | `B`                         | Show only files open in a buffer (open ones are highlighted anyway)     |
