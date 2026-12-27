@@ -316,7 +316,7 @@ browser = (
     re.search(r"^x-scheme-handler/https=([^.\s]+)", mimeapps, re.MULTILINE).group(1).capitalize()
 )
 zsh_hooks = re.findall(r"(?:eval \"\$\((?:command )?|source <\()(\w+)", zshrc)
-dev_plugins = re.findall(r"'([^']+)'[^\n]*\n\s+dev\s*=\s*true", nvim_plugins)
+dev_plugins = re.findall(r"^\s*'([^'\n]+)'[^\n]*\n\s+dev\s*=\s*true", nvim_plugins, re.MULTILINE)
 tmux_bits = [
     bit
     for check, bit in (
