@@ -99,6 +99,7 @@ dms_plugins = sorted(
     (ROOT_DIR / "home/linux/.config/DankMaterialShell/plugins").glob("*/plugin.json")
 )
 claude_skills = sorted((ROOT_DIR / "home/common/.claude/skills").glob("*/SKILL.md"))
+nvim_modules = sorted((ROOT_DIR / "home/common/.config/nvim").glob("*.nvim/README.md"))
 
 mise_path = ROOT_DIR / "home/common/.config/mise/conf.d/dotfiles.toml"
 mise_text = mise_path.read_text()
@@ -220,6 +221,7 @@ for bucket, title in buckets:
                 (f"{sum(len(f) for _, f in bucket_functions)} shell functions", "#shell-functions"),
                 (f"{len(dms_plugins)} dms plugins", "#extensions"),
                 (f"{len(claude_skills)} claude skills", "#extensions"),
+                (f"{len(nvim_modules)} nvim plugins", "#extensions"),
                 (f"{len(mise_tools)} mise tools", "#tools-installed-with-mise"),
                 (f"{len(machines)} machines", "#machines"),
             )
@@ -490,7 +492,7 @@ for title, functions in bucket_functions:
         tr(a(name, target), about) >> stdout
 
 
-# ── Extensions (DMS plugins + Claude Code skills) ───────────────────────────
+# ── Extensions (DMS plugins + Claude Code skills + Neovim plugins) ──────────
 
 h2("Extensions") >> stdout
 
@@ -521,6 +523,18 @@ for path in claude_skills:
     if fields.get("disable-model-invocation") == "true":
         tags += code("manual")
     tr(a(f"/{name}", repo_url(str(path.relative_to(ROOT_DIR)))), desc, tags) >> stdout
+
+th("Neovim", "plugins", "") >> stdout
+for path in nvim_modules:
+    # The first sentence under the title.
+    about = re.match(r"# [^\n]+\n\n(.+?\.)\s", path.read_text(), re.DOTALL).group(1)
+    commands = [
+        name
+        for plugin in sorted(path.parent.glob("plugin/*.lua"))
+        for name in re.findall(r"(?:cmd|create_user_command)\('(\w+)'", plugin.read_text())
+    ]
+    target = repo_url(str(path.parent.relative_to(ROOT_DIR)))
+    tr(a(path.parent.name, target), about, " ".join(code(f":{c}") for c in commands)) >> stdout
 
 
 # ── Tools installed with mise ───────────────────────────────────────────────

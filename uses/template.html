@@ -216,6 +216,8 @@ table:has(td:nth-child(3)) td:first-child { width: 29ch; }
 #shell-functions > table { flex-basis: 100%; }
 /* tags: the code in a third column, and in the legend list */
 td:nth-child(3) { width: 1%; padding-left: 2ch; text-align: right; white-space: nowrap; }
+/* five tags or more wrap, or they squeeze the description */
+td:nth-child(3):has(code:nth-child(5)) { min-width: 44ch; white-space: normal; }
 td:nth-child(3) code, li code { color: var(--muted); }
 td:nth-child(3) code::before, li code::before { content: "["; }
 td:nth-child(3) code::after, li code::after { content: "]"; }
