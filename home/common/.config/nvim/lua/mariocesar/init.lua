@@ -143,28 +143,6 @@ cmd("Reload", function()
   vim.cmd.source(config)
   vim.notify("Reloaded " .. vim.fn.fnamemodify(config, ":~"))
 end, { desc = "Source init.lua" })
-cmd("Cheat", function()
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.fn.readfile(vim.fn.stdpath("config") .. "/cheatsheet.md"))
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].modifiable = false
-
-  local width = math.min(108, vim.o.columns - 4)
-  local height = math.floor(vim.o.lines * 0.8)
-  local win = vim.api.nvim_open_win(buf, true, {
-    relative = "editor",
-    width = width,
-    height = height,
-    row = math.floor((vim.o.lines - height) / 2) - 1,
-    col = math.floor((vim.o.columns - width) / 2),
-    style = "minimal",
-    border = "rounded",
-  })
-  vim.bo[buf].filetype = "markdown"
-  for _, key in ipairs({ "q", "<Esc>" }) do
-    vim.keymap.set("n", key, function() vim.api.nvim_win_close(win, true) end, { buffer = buf, nowait = true })
-  end
-end, { desc = "Show the keybinding cheat sheet in a popup" })
 cmd("Grep", "silent grep! <args>", { nargs = "+", desc = "Grep into quickfix without jumping to the first match" })
 
 cmd("CopyRef", function(o)

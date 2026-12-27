@@ -25,6 +25,14 @@ return {
     opts = { wordlist = '~/.notes/named/writing/words.utf-8.add' },
   },
   {
+    dir = vim.fn.stdpath('config') .. '/cheat.nvim',
+    cmd = 'Cheat',
+  },
+  {
+    dir = vim.fn.stdpath('config') .. '/procfile.nvim',
+    ft = 'procfile',
+  },
+  {
     'liuchengxu/vim-clap',
     build = ':Clap install-binary!',
     cmd = 'Clap',
