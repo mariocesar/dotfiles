@@ -1,0 +1,10 @@
+# Everything the app needs while I work on it
+web: gunicorn app.wsgi --bind 0.0.0.0:${PORT:-8000} --reload
+worker: celery -A app worker --loglevel=info --concurrency=2
+beat: celery -A app beat  # TODO: move the schedule to the database
+assets: npm run watch -- --out-dir "static/dist"
+
+# Only on a laptop
+mail: if command -v mailpit >/dev/null; then mailpit --listen :8025; fi
+docs: python -m http.server 8001 --directory docs
+browser: sleep 2 && xdg-open http://localhost:8001/#top

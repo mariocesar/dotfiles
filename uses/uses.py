@@ -219,9 +219,9 @@ for bucket, title in buckets:
                 ("environment", "#environment"),
                 (f"{script_count} scripts", "#scripts"),
                 (f"{sum(len(f) for _, f in bucket_functions)} shell functions", "#shell-functions"),
+                (f"{len(nvim_modules)} nvim plugins", "#neovim"),
                 (f"{len(dms_plugins)} dms plugins", "#extensions"),
                 (f"{len(claude_skills)} claude skills", "#extensions"),
-                (f"{len(nvim_modules)} nvim plugins", "#extensions"),
                 (f"{len(mise_tools)} mise tools", "#tools-installed-with-mise"),
                 (f"{len(machines)} machines", "#machines"),
             )
@@ -255,19 +255,17 @@ def infer_highlight_tags(item: dict) -> list[str]:
     return seen[:4]
 
 
-def find_media(item: dict) -> tuple[str | None, str | None]:
-    candidates = [item["name"]]
-    for rel in item.get("links", [item["path"]]):
-        path = Path(rel)
-        candidates.append(path.parent.name if path.name == "README.md" else path.stem)
-    for stem in candidates:
+def picture(name: str, *stems: str) -> Text | None:
+    for stem in stems:
         png = f"assets/{stem}.png"
         webp = f"assets/{stem}.webp"
         has_png = (ROOT_DIR / "uses" / png).is_file()
         has_webp = (ROOT_DIR / "uses" / webp).is_file()
+        if has_png and has_webp:
+            return p(f"[![{name} demo]({png})]({webp})")
         if has_png or has_webp:
-            return (png if has_png else webp, webp if (has_png and has_webp) else None)
-    return None, None
+            return p(f"![{name} screenshot]({png if has_png else webp})")
+    return None
 
 
 def link_label(rel: str, item: dict) -> str:
@@ -288,12 +286,11 @@ for item in highlights:
     p(item["summary"]) >> stdout
     if example := item.get("example"):
         p(code(example)) >> stdout
-    image, demo = find_media(item)
-    if image and demo:
-        p(f"[![{item['name']} demo]({image})]({demo})") >> stdout
-    elif image:
-        p(f"![{item['name']} screenshot]({image})") >> stdout
     links = item.get("links") or [item["path"]]
+    paths = [Path(rel) for rel in links]
+    stems = [path.parent.name if path.name == "README.md" else path.stem for path in paths]
+    if image := picture(item["name"], item["name"], *stems):
+        image >> stdout
     p(" · ".join(a(link_label(rel, item), repo_url(rel)) for rel in links)) >> stdout
 
 
@@ -492,7 +489,28 @@ for title, functions in bucket_functions:
         tr(a(name, target), about) >> stdout
 
 
-# ── Extensions (DMS plugins + Claude Code skills + Neovim plugins) ──────────
+# ── Neovim ──────────────────────────────────────────────────────────────────
+
+h2("Neovim") >> stdout
+
+for path in nvim_modules:
+    module = path.parent
+    h3(a(module.name, repo_url(str(module.relative_to(ROOT_DIR))))) >> stdout
+    # The first sentence under the title.
+    p(re.match(r"# [^\n]+\n\n(.+?\.)\s", path.read_text(), re.DOTALL).group(1)) >> stdout
+    nl()
+    for plugin in sorted(module.glob("plugin/*.lua")):
+        for name, about in re.findall(
+            r"(?:cmd|create_user_command)\('(\w+)'.*?desc = '([^']+)'",
+            plugin.read_text(),
+            re.DOTALL,
+        ):
+            li(code(f":{name}") + about) >> stdout
+    if image := picture(module.name, module.name):
+        image >> stdout
+
+
+# ── Extensions (DMS plugins + Claude Code skills) ───────────────────────────
 
 h2("Extensions") >> stdout
 
@@ -523,18 +541,6 @@ for path in claude_skills:
     if fields.get("disable-model-invocation") == "true":
         tags += code("manual")
     tr(a(f"/{name}", repo_url(str(path.relative_to(ROOT_DIR)))), desc, tags) >> stdout
-
-th("Neovim", "plugins", "") >> stdout
-for path in nvim_modules:
-    # The first sentence under the title.
-    about = re.match(r"# [^\n]+\n\n(.+?\.)\s", path.read_text(), re.DOTALL).group(1)
-    commands = [
-        name
-        for plugin in sorted(path.parent.glob("plugin/*.lua"))
-        for name in re.findall(r"(?:cmd|create_user_command)\('(\w+)'", plugin.read_text())
-    ]
-    target = repo_url(str(path.parent.relative_to(ROOT_DIR)))
-    tr(a(path.parent.name, target), about, " ".join(code(f":{c}") for c in commands)) >> stdout
 
 
 # ── Tools installed with mise ───────────────────────────────────────────────

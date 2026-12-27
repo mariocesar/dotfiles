@@ -98,9 +98,9 @@ h2 { display: flex; align-items: center; gap: 1ch; }
 h2::before { content: "■"; color: var(--ochre); }
 h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
 
-/* highlight cards: same 1px box + floating border title as tables */
-#highlights { gap: 28px 2ch; }
-#highlights > .level3 {
+/* a card: an h3 and what follows it, same 1px box + floating border title as tables */
+.level2:has(> .level3) { gap: 28px 2ch; }
+.level3 {
   flex: 1 1 420px;
   position: relative;
   display: flex;
@@ -111,7 +111,7 @@ h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
   border-radius: 4px;
   padding: 1.4em 2ch 1.1em;
 }
-#highlights > .level3 > h3 {
+.level3 > h3 {
   position: absolute;
   top: -0.8em;
   left: 1ch;
@@ -123,20 +123,20 @@ h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
   background: var(--bg);
   font-weight: 700;
 }
-#highlights > .level3 > h3 a { color: var(--primary); margin-right: 0.5ch; }
-#highlights > .level3 > h3 code { color: var(--muted); font-weight: 400; }
-#highlights > .level3 > h3 code::before { content: "["; }
-#highlights > .level3 > h3 code::after { content: "]"; }
-#highlights > .level3 > p { margin: 0; color: var(--fg-dim); }
-#highlights > .level3 > p:has(> code:only-child) {
+.level3 > h3 a { color: var(--primary); margin-right: 0.5ch; }
+.level3 > h3 code { color: var(--muted); font-weight: 400; }
+.level3 > h3 code::before { content: "["; }
+.level3 > h3 code::after { content: "]"; }
+.level3 > p { margin: 0; color: var(--fg-dim); }
+.level3 > p:has(> code:only-child) {
   border-left: 2px solid var(--ochre);
   padding-left: 1.5ch;
   color: var(--fg);
 }
-#highlights > .level3 figure { margin: 2px 0; }
-#highlights > .level3 figcaption { display: none; }
-#highlights > .level3 a:has(> img) { display: block; position: relative; }
-#highlights > .level3 a:has(> img)::after {
+.level3 figure { margin: 2px 0; }
+.level3 figcaption { display: none; }
+.level3 a:has(> img) { display: block; position: relative; }
+.level3 a:has(> img)::after {
   content: "▶ demo";
   position: absolute;
   right: 1ch;
@@ -148,8 +148,8 @@ h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
   color: var(--fg);
   font-size: 12px;
 }
-#highlights > .level3 a:has(> img):hover::after { border-color: var(--ochre); color: var(--ochre); }
-#highlights > .level3 img {
+.level3 a:has(> img):hover::after { border-color: var(--ochre); color: var(--ochre); }
+.level3 img {
   display: block;
   width: 100%;
   height: auto;
@@ -157,9 +157,15 @@ h2::after { content: ""; flex: 1; border-top: 1px solid var(--fg); }
   border-radius: 3px;
   cursor: zoom-in;
 }
-#highlights > .level3 img:hover { border-color: var(--primary); }
+.level3 img:hover { border-color: var(--primary); }
+/* a highlight ends with its links */
 #highlights > .level3 > p:last-child { margin-top: auto; padding-top: 2px; color: var(--muted); }
 #highlights > .level3 > p:last-child a { color: var(--primary); }
+/* a module's commands, their descriptions lined up */
+.level3 ul { display: grid; grid-template-columns: max-content 1fr; gap: 2px 2ch; padding: 0; }
+.level3 li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.level3 li code { color: var(--fg); }
+.level3 li code::before, .level3 li code::after { content: none; }
 
 /* dialogs: screenshot/demo lightbox & keyboard help */
 dialog {
@@ -216,8 +222,6 @@ table:has(td:nth-child(3)) td:first-child { width: 29ch; }
 #shell-functions > table { flex-basis: 100%; }
 /* tags: the code in a third column, and in the legend list */
 td:nth-child(3) { width: 1%; padding-left: 2ch; text-align: right; white-space: nowrap; }
-/* five tags or more wrap, or they squeeze the description */
-td:nth-child(3):has(code:nth-child(5)) { min-width: 44ch; white-space: normal; }
 td:nth-child(3) code, li code { color: var(--muted); }
 td:nth-child(3) code::before, li code::before { content: "["; }
 td:nth-child(3) code::after, li code::after { content: "]"; }
@@ -279,7 +283,7 @@ footer button:hover { text-decoration: underline; }
 @media (max-width: 680px) {
   main { padding-block: 32px 48px; }
   #theme { top: 32px; }
-  #highlights > .level3 { flex-basis: 100%; }
+  .level3 { flex-basis: 100%; }
   .level2 > table { flex-basis: 100%; }
   tr:has(td:nth-child(3)) td { display: block; width: auto; padding: 0; text-align: left; white-space: normal; }
   tr:has(td:nth-child(3)) td:last-child { padding-bottom: 0.8em; }
@@ -456,7 +460,7 @@ $body$
       lightbox.close();
       lbImg.removeAttribute("src");
     };
-    for (const img of document.querySelectorAll("#highlights img")) {
+    for (const img of document.querySelectorAll(".level3 img")) {
       img.loading = "lazy";
       const link = img.closest("a");
       const trigger = link || img;
