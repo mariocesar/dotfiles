@@ -19,7 +19,7 @@ return {
   {
     -- :WriterMode, my plugin until it earns its own repo
     dir = vim.fn.stdpath('config') .. '/writer.nvim',
-    cmd = { 'WriterMode', 'WriterToc', 'WriterSpell', 'Proofread' },
+    cmd = { 'WriterMode', 'WriterToc', 'WriterSpell', 'WriterUnwrap', 'Proofread' },
     cond = not vim.g.vscode,
     dependencies = { 'shortcuts/no-neck-pain.nvim' },
     opts = { wordlist = '~/.notes/named/writing/words.utf-8.add' },

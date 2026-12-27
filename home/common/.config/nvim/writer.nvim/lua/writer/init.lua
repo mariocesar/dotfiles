@@ -1,5 +1,6 @@
 -- Writing mode for markdown: insert mode is for drafting, normal mode for reviewing
 local api = vim.api
+local breaks = require('writer.breaks')
 local document = require('writer.document')
 local glyphs = require('writer.glyphs')
 local toc = require('writer.toc')
@@ -36,7 +37,7 @@ local window_options = vim.tbl_extend('error', blank, {
   cursorline = false,
   foldcolumn = '0',
   linebreak = true,
-  list = false,
+  list = true,
   number = false,
   relativenumber = false,
   showbreak = '',
@@ -62,7 +63,8 @@ local function set_window(options)
   end
 end
 
---- Check the buffer in both languages, unless a modeline or :WriterSpell already chose.
+--- Check the buffer in both languages, unless a modeline or :WriterSpell already chose, with a
+--- popup for the suggestions.
 function M.spelling(buf)
   local wordlist = M.config.wordlist and vim.fs.normalize(M.config.wordlist)
   if wordlist and vim.fn.isdirectory(vim.fs.dirname(wordlist)) == 1 then
@@ -75,6 +77,11 @@ function M.spelling(buf)
   if vim.bo[buf].spelllang == vim.go.spelllang then
     vim.bo[buf].spelllang = table.concat(M.config.languages, ',')
   end
+  vim.keymap.set('n', 'z=', function()
+    -- 1z= still takes the first one without asking
+    if vim.v.count > 0 then return vim.cmd('normal! ' .. vim.v.count .. 'z=') end
+    require('writer.suggest').open()
+  end, { buffer = buf, desc = 'Choose a suggestion' })
 end
 
 -- Window options stick to a buffer after it leaves the window, so they go on when a document
@@ -94,9 +101,7 @@ local function style()
   vim.bo[buf].textwidth = 0
   vim.diagnostic.enable(false, { bufnr = buf })
   -- in code those keys are operators
-  if vim.list_contains({ 'markdown', 'text', '' }, vim.bo[buf].filetype) then
-    glyphs.attach(buf, M.config.glyphs)
-  end
+  if document.is_prose(buf) then glyphs.attach(buf, M.config.glyphs) end
   -- a paragraph is one long line: move by what's on screen, a count still means real lines
   for _, key in ipairs({ 'j', 'k' }) do
     vim.keymap.set(
@@ -116,6 +121,7 @@ local function unstyle()
   set_window(saved.window)
   if api.nvim_buf_is_valid(saved.buf) then
     api.nvim_buf_clear_namespace(saved.buf, dimmed, 0, -1)
+    breaks.hide(saved.buf)
     vim.bo[saved.buf].textwidth = saved.textwidth
     vim.diagnostic.enable(saved.diagnostics, { bufnr = saved.buf })
     glyphs.detach(saved.buf, M.config.glyphs)
@@ -138,6 +144,11 @@ local function count()
     )
   end
   set_window({ statusline = '%#WriterDim#' .. text })
+end
+
+local function review()
+  if document.is_prose(state.saved.buf) then breaks.show(state.saved.buf) end
+  count()
 end
 
 -- Dim everything except the paragraph under the cursor
@@ -215,7 +226,7 @@ function M.start()
   M.fit()
   margins.enable('writer')
   style()
-  count()
+  review()
 
   -- The callbacks only act on the document in the writing window
   local function on(events, callback)
@@ -236,20 +247,22 @@ function M.start()
     group = group,
     callback = function()
       style()
-      if state.saved then count() end
+      if state.saved then review() end
     end,
   })
   api.nvim_create_autocmd('VimResized', { group = group, callback = M.fit })
-  on({ 'CursorMoved', 'TextChanged' }, count)
+  on('CursorMoved', count)
+  on('TextChanged', review)
   on('InsertEnter', function()
-    set_window({ spell = false })
+    set_window({ spell = false, list = false })
+    breaks.hide(state.saved.buf)
     dim()
   end)
   on('CursorMovedI', dim)
   on('InsertLeave', function()
-    set_window({ spell = true })
+    set_window({ spell = true, list = true })
     api.nvim_buf_clear_namespace(state.saved.buf, dimmed, 0, -1)
-    count()
+    review()
   end)
   api.nvim_create_autocmd('WinClosed', {
     group = group,

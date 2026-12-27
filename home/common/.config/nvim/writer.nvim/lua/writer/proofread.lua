@@ -1,7 +1,13 @@
 -- Grammar of the prose, checked by a local LanguageTool into the quickfix list
+local api = vim.api
 local ts = vim.treesitter
 
 local M = {}
+
+-- Extmarks keep a match on its text while the document changes
+local marks = api.nvim_create_namespace('writer.proofread')
+local matches = {} -- buffer -> extmark id -> { fixes, message }
+local list -- id of the quickfix list
 
 local prose = ts.query.parse('markdown', '[(inline) (pipe_table_cell)] @prose')
 
@@ -116,6 +122,8 @@ function M.run(first, last)
         )
       end
 
+      api.nvim_buf_clear_namespace(buf, marks, 0, -1)
+      matches[buf] = {}
       local items = {}
       for _, match in ipairs(report.matches) do
         local lnum, col = locate(match.offset)
@@ -124,21 +132,33 @@ function M.run(first, last)
           .iter(code[lnum - 1] or {})
           :any(function(span) return col <= span[2] and end_col - 1 > span[1] end)
         local fixes = {}
-        for i = 1, math.min(3, #match.replacements) do
+        for i = 1, math.min(8, #match.replacements) do
           fixes[i] = match.replacements[i].value
         end
         if not in_code then
+          local id = api.nvim_buf_set_extmark(
+            buf,
+            marks,
+            lnum - 1,
+            col - 1,
+            { end_row = end_lnum - 1, end_col = end_col - 1, strict = false }
+          )
+          matches[buf][id] = { fixes = fixes, message = match.message }
           items[#items + 1] = {
             bufnr = buf,
             lnum = lnum,
             col = col,
             end_lnum = end_lnum,
             end_col = end_col,
-            text = (#fixes > 0 and table.concat(fixes, ', ') .. ' · ' or '') .. match.message,
+            text = (
+              #fixes > 0 and table.concat(fixes, ', ', 1, math.min(3, #fixes)) .. ' · ' or ''
+            ) .. match.message,
+            user_data = id,
           }
         end
       end
       vim.fn.setqflist({}, ' ', { title = 'Proofread', items = items })
+      list = vim.fn.getqflist({ id = 0 }).id
       vim.cmd.cwindow()
       vim.notify(
         #items == 0 and 'Nothing to correct'
@@ -146,6 +166,44 @@ function M.run(first, last)
       )
     end)
   )
+end
+
+--- The match under the 0-based position, nil when there is none.
+function M.at(buf, row, col)
+  local at = { row, col }
+  for _, mark in
+    ipairs(api.nvim_buf_get_extmarks(buf, marks, at, at, { details = true, overlap = true }))
+  do
+    local id, start_row, start_col, details = unpack(mark)
+    local match = (matches[buf] or {})[id]
+    if match and (details.end_row > row or details.end_col > col) then
+      return {
+        id = id,
+        row = start_row,
+        col = start_col,
+        end_row = details.end_row,
+        end_col = details.end_col,
+        fixes = match.fixes,
+        message = match.message,
+      }
+    end
+  end
+end
+
+--- Tick a match off the quickfix list, and move the others to where their text is now.
+function M.fixed(buf, id)
+  matches[buf][id] = nil
+  local quickfix = vim.fn.getqflist({ id = list, items = 0, idx = 0 })
+  for _, item in ipairs(quickfix.items) do
+    if item.user_data == id then
+      item.text = '✓ ' .. item.text
+    elseif matches[item.bufnr] and matches[item.bufnr][item.user_data] then
+      local mark = api.nvim_buf_get_extmark_by_id(buf, marks, item.user_data, { details = true })
+      item.lnum, item.col = mark[1] + 1, mark[2] + 1
+      item.end_lnum, item.end_col = mark[3].end_row + 1, mark[3].end_col + 1
+    end
+  end
+  vim.fn.setqflist({}, 'r', { id = list, items = quickfix.items, idx = quickfix.idx })
 end
 
 return M

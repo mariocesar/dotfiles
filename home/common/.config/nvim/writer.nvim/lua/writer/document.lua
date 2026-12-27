@@ -13,6 +13,8 @@ local headings = ts.query.parse(
 -- ASCII letters and digits, or the first byte of a letter beyond ASCII: not ¿ « — → or emoji
 local LETTER = '[%w\195-\225\227-\239]'
 
+function M.is_prose(buf) return vim.list_contains({ 'markdown', 'text', '' }, vim.bo[buf].filetype) end
+
 local last = {}
 
 --- Each heading has { level, row, text, words }; its words include the subheadings under it.

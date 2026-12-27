@@ -17,6 +17,11 @@ end, {
   desc = 'Choose the languages to check in this document: es, en, or both',
 })
 
+cmd('WriterUnwrap', function(o) require('writer.breaks').unwrap(o.line1, o.line2) end, {
+  range = '%',
+  desc = 'Turn hard-wrapped paragraphs into one line each, in the document or a selection',
+})
+
 cmd('Proofread', function(o) require('writer.proofread').run(o.line1, o.line2) end, {
   range = '%',
   desc = 'Grammar suggestions for the document, or a selection, in the quickfix list',
