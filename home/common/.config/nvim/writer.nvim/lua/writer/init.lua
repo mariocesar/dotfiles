@@ -55,6 +55,8 @@ local global_options = {
   showtabline = 0,
 }
 
+local arrows = { ['<Left>'] = 'h', ['<Down>'] = 'j', ['<Up>'] = 'k', ['<Right>'] = 'l' }
+
 local state -- nil while the mode is off
 
 local function set_window(options)
@@ -84,6 +86,18 @@ function M.spelling(buf)
   end, { buffer = buf, desc = 'Choose a suggestion' })
 end
 
+-- A dim line at the bottom, gone with the next move
+local function remind(key)
+  local escape = api.nvim_get_mode().mode:find('^i') and '<Esc>, then ' or ''
+  local text = ('Arrows are off, for your own good: %s%s'):format(escape, key)
+  api.nvim_echo({ { text, 'WriterDim' } }, false, {})
+  api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI', 'BufLeave' }, {
+    group = api.nvim_create_augroup('writer.remind', {}),
+    once = true,
+    callback = function() api.nvim_echo({ { '' } }, false, {}) end,
+  })
+end
+
 -- Window options stick to a buffer after it leaves the window, so they go on when a document
 -- enters it and come off before it leaves.
 local function style()
@@ -111,6 +125,13 @@ local function style()
       { buffer = buf, expr = true, desc = 'Move by screen line' }
     )
   end
+  -- training wheels, until hjkl is the habit
+  for arrow, key in pairs(arrows) do
+    vim.keymap.set({ 'n', 'x', 'o', 'i' }, arrow, function()
+      vim.schedule(function() remind(key) end)
+      return ''
+    end, { buffer = buf, expr = true, desc = 'Off: use ' .. key })
+  end
   set_window(window_options)
 end
 
@@ -127,6 +148,9 @@ local function unstyle()
     glyphs.detach(saved.buf, M.config.glyphs)
     for _, key in ipairs({ 'j', 'k' }) do
       vim.keymap.del({ 'n', 'x' }, key, { buffer = saved.buf })
+    end
+    for arrow in pairs(arrows) do
+      vim.keymap.del({ 'n', 'x', 'o', 'i' }, arrow, { buffer = saved.buf })
     end
   end
 end

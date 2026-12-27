@@ -1,6 +1,6 @@
 # Neovim cheat sheet
 
-Leader `,` · localleader `\` · visual-multi leader `\\` · `:Cheat` opens this, `q` closes it
+Leader `,` · localleader `\` · `:Cheat` opens this, `q` closes it
 
 ## Understand unknown code
 
@@ -84,20 +84,6 @@ Full message expands under the cursor line automatically, with rule code and
 
 `.` repeats any of these.
 
-## Edit many places at once
-
-|                     |                                         |
-| ------------------- | --------------------------------------- |
-| `<C-n>`             | Select word, repeat for next occurrence |
-| `\\A`               | Select every occurrence                 |
-| `<C-Down>` `<C-Up>` | Add cursor down / up                    |
-| `\\\`               | Add cursor here                         |
-| `\\/`               | Select by regex                         |
-| `\\gS`              | Restore last selection                  |
-
-Then `c` `i` `A` `~` apply everywhere; `<Esc>` exits. For symbols use `grn`
-instead — multi-cursor is for config, markup, columns.
-
 ## Macros
 
 |                |                                                |
@@ -161,6 +147,7 @@ pastes. `:%y` copies the whole buffer.
 | `zg` · `zug`                | Add the word to my list · take it back                                |
 | `]]` `[[`                   | Next / previous heading                                               |
 | `j` `k`                     | Move by screen line in the mode; with a count, by real lines          |
+| Arrows                      | Off in the mode, with a reminder of the `hjkl` key; fine in popups    |
 | `<<` `>>` · `--` · `...`    | Become `«` `»` · `—` · `…` in the mode; the last key again undoes it  |
 
 The bottom line reads section / document: only prose counts, and a section
