@@ -147,7 +147,7 @@ pastes. `:%y` copies the whole buffer.
 | `zg` · `zug`                | Add the word to my list · take it back                                |
 | `]]` `[[`                   | Next / previous heading                                               |
 | `j` `k`                     | Move by screen line in the mode; with a count, by real lines          |
-| Arrows                      | Off in the mode, with a reminder of the `hjkl` key; fine in popups    |
+| Arrows                      | Only while typing and in popups; elsewhere they name the `hjkl` key   |
 | `<<` `>>` · `--` · `...`    | Become `«` `»` · `—` · `…` in the mode; the last key again undoes it  |
 
 The bottom line reads section / document: only prose counts, and a section
