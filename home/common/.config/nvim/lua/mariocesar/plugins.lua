@@ -17,6 +17,14 @@ return {
     cond = not vim.g.vscode,
   },
   {
+    -- :WriterMode, my plugin until it earns its own repo
+    dir = vim.fn.stdpath('config') .. '/writer.nvim',
+    cmd = { 'WriterMode', 'WriterToc', 'WriterSpell', 'Proofread' },
+    cond = not vim.g.vscode,
+    dependencies = { 'shortcuts/no-neck-pain.nvim' },
+    opts = { wordlist = '~/.notes/named/writing/words.utf-8.add' },
+  },
+  {
     'liuchengxu/vim-clap',
     build = ':Clap install-binary!',
     cmd = 'Clap',

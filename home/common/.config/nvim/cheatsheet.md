@@ -80,7 +80,7 @@ Full message expands under the cursor line automatically, with rule code and
 | `S"`         | Wrap selection (visual)                                        |
 | `ysiw<em>`   | Wrap in an HTML tag                                            |
 | `gcc` · `gc` | Comment line · comment motion/selection                        |
-| `gqap`       | Rewrap paragraph to `textwidth` (80 in `:WriterMode`, else 79) |
+| `gqap`       | Rewrap paragraph to `textwidth`, 79 when unset                 |
 
 `.` repeats any of these.
 
@@ -147,6 +147,23 @@ pastes. `:%y` copies the whole buffer.
 
 `]c` `[c` next / previous hunk · `:Gitsigns preview_hunk` · `blame_line` ·
 `diffthis`
+
+## Writing
+
+|                             |                                                                       |
+| --------------------------- | --------------------------------------------------------------------- |
+| `:WriterMode`               | On / off. Insert dims the rest, normal shows spelling; it saves alone |
+| `:WriterToc`                | Headings and their word counts on the left; `<CR>` goes to one        |
+| `:WriterSpell es`           | Languages to check in this document: `es`, `en`, or `es en`           |
+| `:Proofread`                | Grammar of the document, or a selection, into the quickfix list       |
+| `]s` `[s` · `z=` · `1z=`    | Next / previous misspelling · suggestions · take the first            |
+| `zg` · `zug`                | Add the word to my list · take it back                                |
+| `]]` `[[`                   | Next / previous heading                                               |
+| `j` `k`                     | Move by screen line in the mode; with a count, by real lines          |
+| `<<` `>>` · `--` · `...`    | Become `«` `»` · `—` · `…` in the mode; the last key again undoes it  |
+
+The bottom line reads section / document: only prose counts, and a section
+includes its subheadings.
 
 ## Documents
 

@@ -74,6 +74,7 @@ brew "just"
 brew "infracost"
 brew "inframap"
 brew "jq"
+brew "languagetool" # :Proofread in nvim
 brew "mysql-client"
 brew "neovim", args: ["HEAD"]
 brew "tree-sitter-cli" # nvim-treesitter builds parsers with it
