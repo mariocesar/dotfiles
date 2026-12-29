@@ -23,11 +23,12 @@ function n {
   local -a name
   zparseopts -D -E n:=name -name:=name  # what is left is the note, if any
   name=(${name/#=/})  # --name=X leaves its = in the value
-  local f at; local -a editor=(${=$(notes editor)})
+  local f at; local -a editor=(${=$(notes editor)}) insert
   # an option adds an entry: open on its line, ready to write when it is empty
   (( $# > 1 )) && { at=+$(notes $name "$@" --line) || return }
-  [[ ${@[-1]} == --add && $editor[1] == *nvim* ]] && editor+=('+startinsert!')
-  f=$(notes $name ${1:-file}) && $editor $at "$f"
+  # after the line, or nvim inserts at its start
+  [[ ${@[-1]} == --add && $editor[1] == *nvim* ]] && insert=('+startinsert!')
+  f=$(notes $name ${1:-file}) && $editor $at $insert "$f"
 }
 
 # Edit the journal notebook's journal, from anywhere; --add opens it on a new line under today.
