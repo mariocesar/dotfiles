@@ -241,31 +241,6 @@
                                 "type": "basic"
                             }
                         ]
-                    },
-                    {
-                        "description": "Tap shift to apply it to the next key only, as keyd does on Linux.",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "left_shift",
-                                    "modifiers": { "optional": ["any"] }
-                                },
-                                "to": [{ "key_code": "left_shift" }],
-                                "to_if_alone": [{ "sticky_modifier": { "left_shift": "toggle" } }],
-                                "parameters": { "basic.to_if_alone_timeout_milliseconds": 250 },
-                                "type": "basic"
-                            },
-                            {
-                                "from": {
-                                    "key_code": "right_shift",
-                                    "modifiers": { "optional": ["any"] }
-                                },
-                                "to": [{ "key_code": "right_shift" }],
-                                "to_if_alone": [{ "sticky_modifier": { "right_shift": "toggle" } }],
-                                "parameters": { "basic.to_if_alone_timeout_milliseconds": 250 },
-                                "type": "basic"
-                            }
-                        ]
                     }
                 ]
             },
