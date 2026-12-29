@@ -27,6 +27,7 @@ local bigfile = au("user_bigfile")
 
 function bigfile.BufReadPost(args)
   if vim.fn.getfsize(args.file) > 100 * 1024 then
+    vim.treesitter.stop(args.buf) -- first: stopping it turns syntax back on
     vim.bo[args.buf].syntax = "off"
   end
 end
