@@ -2,7 +2,7 @@
 #   The filesystem is the database; notebooks are folders, notes are Markdown files.
 #   home/<path> preserves logical home-relative identity; named/<name> is explicit.
 #   Git discovers the container, never its identity.
-#   `file` is for ongoing notes; `today` is one file per day.
+#   `file` is for ongoing notes; `todo` is open work; `today` is one file per day.
 #   `today --entry` appends a local-time heading to that daily file.
 #   Python resolves paths, creates files, and appends entries; never launches an editor.
 #   Shell helpers compose paths with tools for editing, browsing, searching, and selection.
@@ -18,8 +18,13 @@
 # Args pass through to `notes`, so `n -n global` edits the global notebook;
 # except where the wrapped tool owns them: ns and nsa (rg pattern).
 
-# Edit this notebook's notes.md.
-function n { local f; f=$(notes "$@" file) && ${=$(notes editor)} "$f" }
+# Edit this notebook's notes.md, or with todo last, its TODO.md.
+function n {
+  local -a note=(file)
+  # -n todo is a notebook called todo
+  [[ ${@[-1]} == todo && ${@[-2]} != (-n|--name) ]] && note=()
+  local f; f=$(notes "$@" $note) && ${=$(notes editor)} "$f"
+}
 
 # Edit today's journal; nj --entry appends a time heading first.
 function nj { local f; f=$(notes -n journal today "$@") && ${=$(notes editor)} "$f" }
@@ -73,6 +78,10 @@ function _notes_shortcut {
   _arguments '(-n --name)'{-n,--name}'[a named notebook]:notebook:_notes_names'
 }
 
+function _notes_purpose {
+  _arguments '(-n --name)'{-n,--name}'[a named notebook]:notebook:_notes_names' '1:note:(todo)'
+}
+
 function _notes_today {
   _arguments '--entry[append a local-time heading (## HH:MM)]'
 }
@@ -80,5 +89,6 @@ function _notes_today {
 if (( $+functions[compdef] )); then
   compdef _notes_today nj
   compdef _notes_completion notes
-  compdef _notes_shortcut n nb ne ncd
+  compdef _notes_purpose n
+  compdef _notes_shortcut nb ne ncd
 fi

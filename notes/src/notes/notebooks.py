@@ -105,6 +105,14 @@ def notes_file(notebook: Path) -> Path:
     return target
 
 
+def todo_file(notebook: Path) -> Path:
+    """The notebook's TODO.md, created with its first heading if missing."""
+    target = notebook / "TODO.md"
+    if not target.exists():
+        target.write_text(f"# TODO: {notebook.name}\n\n## Quick entries\n", encoding="utf-8")
+    return target
+
+
 def note_files(notebook: Path) -> list[Path]:
     """Every Markdown file in the notebook, sorted; nested notebooks' too."""
     return sorted(notebook.rglob("*.md"))

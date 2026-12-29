@@ -170,6 +170,17 @@ def test_notes_file_keeps_existing_text():
     assert notebooks.notes_file(notebook).read_text() == "kept\n"
 
 
+def test_todo_file_starts_with_a_place_for_entries():
+    file = notebooks.todo_file(notebooks.resolve("scratch"))
+    assert file.read_text() == "# TODO: scratch\n\n## Quick entries\n"
+
+
+def test_todo_file_keeps_existing_text():
+    notebook = notebooks.resolve("scratch")
+    (notebook / "TODO.md").write_text("- mine\n")
+    assert notebooks.todo_file(notebook).read_text() == "- mine\n"
+
+
 def test_note_files_are_the_markdown_files_sorted():
     notebook = notebooks.resolve("journal")
     notes = notebooks.notes_file(notebook)

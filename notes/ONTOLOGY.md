@@ -17,7 +17,9 @@ one gets in the way, change it here instead of working around it.
 - **Identity**: what makes a notebook the same one everywhere: the container's
   path below `$HOME`, as the shell shows it, symlinks kept. It is never a hash,
   a flattened name or a git remote.
-- **Note**: a Markdown file in a notebook.
+- **Note**: a Markdown file in a notebook. It is named for its purpose, in
+  capitals, when any notebook can have one, else for its topic, in kebab-case.
+  - *Todo*: `TODO.md`, one per notebook, its open work.
   - *Ongoing*: `notes.md`, one per notebook, updated over time.
   - *Daily*: one file per day, in the journal.
 - **Entry**: a `## HH:MM` heading in the daily note and what is written under

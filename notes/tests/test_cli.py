@@ -29,6 +29,12 @@ def test_file(home):
     assert (home / ".notes/named/scratch/notes.md").is_file()
 
 
+def test_todo(home, cd):
+    cd(home / "Projects/foo")
+    assert notes("todo") == f"{home}/.notes/home/Projects/foo/TODO.md\n"
+    assert notes("-n", "scratch", "todo") == f"{home}/.notes/named/scratch/TODO.md\n"
+
+
 def test_today(home):
     out = notes("-n", "journal", "today")
     assert re.fullmatch(

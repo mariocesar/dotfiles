@@ -36,8 +36,8 @@ Do the size asked for, not the next one up.
   file, add one line in the user's words, done. Don't look into whether it is
   true, already done or explained somewhere: that is for whoever picks it up. It
   goes where the notebook already keeps its todos (`TODO.md`, `todo.md`,
-  `BACKLOG.md`, a todo heading), in that file's format; else in a new `TODO.md`,
-  under `## Quick entries`.
+  `BACKLOG.md`, a todo heading), in that file's format; else in the file
+  `notes todo` prints, under `## Quick entries`.
 - **Note**: a plan, a finding, a decision, a handoff. The sections below.
 - **Question**: "what does my notebook X say about this". Only read. Quote the
   lines and name their file, and keep what the notes say apart from what you

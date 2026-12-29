@@ -32,6 +32,9 @@ line in `.git/info/exclude`. Paths outside `$HOME` are an error.
   it recurses, so nested notebooks' notes are included.
 - `file` resolves or creates `notes.md` for ongoing notes that are updated over
   time.
+- `todo` resolves or creates `TODO.md`, the notebook's open work: a list of
+  entries, or an index to the notes that hold them. A new one gets a title and
+  `## Quick entries`; an existing one is never reformatted.
 - `today` resolves or creates the day's file in the `journal` notebook,
   `YYYY/MM/YYYY-MM-DD.md`, whatever the current notebook: there is one journal.
   Repeated calls return the same file without appending content.

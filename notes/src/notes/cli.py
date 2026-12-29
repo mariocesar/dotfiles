@@ -25,6 +25,7 @@ EPILOG = """\
 \b
 zsh shortcuts (eval "$(notes zsh)" in .zshrc):
   n [-n NAME]        edit the notebook's notes.md
+  n [-n NAME] todo   edit the notebook's TODO.md
   nj [--entry]       edit today's journal; optionally append a time heading
   ns PATTERN         search the notebook
   nsa PATTERN        search the whole library
@@ -98,6 +99,12 @@ def path(ctx: typer.Context) -> None:
 def file(ctx: typer.Context) -> None:
     """the notebook's notes.md"""
     print(notebooks.notes_file(notebooks.resolve(ctx.obj)))
+
+
+@app.command()
+def todo(ctx: typer.Context) -> None:
+    """the notebook's TODO.md, its open work"""
+    print(notebooks.todo_file(notebooks.resolve(ctx.obj)))
 
 
 @app.command()

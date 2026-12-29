@@ -15,7 +15,9 @@ where a note goes is not a decision to make each time.
 1. From any project, its notes are one command away, for the owner and for the
    agents working there.
 2. A project has the same notebook on every machine.
-3. With notes uninstalled, every note can still be read, edited and searched.
+3. A note any notebook can have is found by its purpose, "the todos of this
+   project", without remembering its file name or its layout.
+4. With notes uninstalled, every note can still be read, edited and searched.
 
 ## What lasts
 

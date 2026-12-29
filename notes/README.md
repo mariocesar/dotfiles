@@ -10,6 +10,7 @@ see and learn from, with no promise that it will work for them.
 ```
 notes path                 # ~/.notes/home/<git root relative to $HOME>
 notes file                 # that notebook's notes.md
+notes todo                 # that notebook's TODO.md
 notes list                 # every note in it, one path per line
 notes today                # ~/.notes/named/journal/YYYY/MM/YYYY-MM-DD.md
 notes link                 # <git root>/.notes, a link to the notebook
