@@ -1,34 +1,27 @@
 # AGENTS.md
 
-`notes`: plain Markdown notebooks under `~/.notes`, resolved from the current
-directory. An experiment: the interface and the filesystem semantics are what is
-being tested; the Python is disposable. It is a uv project of its own inside the
-dotfiles, whose root `AGENTS.md` still applies.
+`notes` is a uv project of its own inside the dotfiles: Markdown notebooks under
+`~/.notes`, resolved from the current directory. The repo root `AGENTS.md` still
+applies. This file adds what is specific to notes.
 
-## Goals and principles
+- `TELOS.md` says what notes is for. Check a new command, option or rule against
+  it.
+- `ONTOLOGY.md` has the words the telos and the code depend on. They are working
+  words: when one is wrong, change it there.
 
-This is a personal note-taking tool. Test everyday ergonomics and filesystem
-semantics through actual use; add features when that use demonstrates a need.
-Python is disposable, while the command interface and ordinary files are the
-durable parts.
+`TELOS.md` lists what is still open. An open item is the owner's to decide: ask,
+don't settle it in code. A change that settles one updates the file with it.
 
-The filesystem is the database. `~/.notes/` is the library, a notebook is a
-directory, and a note is a Markdown file. Notes must remain readable, editable,
-and searchable without the CLI. No database or notebook registry is required.
+## Resolving a notebook
 
-Notebook identity is portable across operating systems:
 `/Users/mario/Projects/foo` and `/home/mario/Projects/foo` both map to
-`~/.notes/home/Projects/foo`. Use the logical path relative to `$HOME`,
-preserving symlinks rather than resolving physical locations. Do not hash paths,
-flatten them, or use Git remotes as identities. A directory inside the library
-is its own notebook, also when reached through a project's `.notes` link.
+`~/.notes/home/Projects/foo`: use the logical path, not the physical one. A
+symlink to a folder inside a repository gives that repository's notebook. A
+directory inside the library is its own notebook, also when reached through a
+project's `.notes` link.
 
-Git only discovers the filesystem container: use the working-tree root inside a
-repository, otherwise cwd. Mirror that container's home-relative path beneath
-`home/`. The only write into a repository is `link` excluding its own `.notes`
-in `.git/info/exclude`. Explicit notebooks live under `named/NAME` and are
-independent of cwd; `global`, `journal`, and host names are ordinary names.
-Paths outside `$HOME` and special host resolution are outside the MVP.
+The only writes into a repository are `link`'s: the `.notes` symlink, and its
+line in `.git/info/exclude`. Paths outside `$HOME` are an error.
 
 ## Note workflows
 
@@ -51,10 +44,6 @@ Paths outside `$HOME` and special host resolution are outside the MVP.
 - `config` resolves or creates the user's `config.toml`, without parsing it.
   `notesrc` edits it with `$EDITOR`, not `notes editor`, which a broken config
   breaks.
-
-Daily naming is a file policy, not another notebook type. Multiple daily entries
-belong in the same daily file; timestamped standalone-note commands are outside
-the current scope.
 
 Core path operations print only the resulting path to stdout; errors go to
 stderr. The CLI owns notebook resolution, file creation, and entry conventions.
@@ -107,15 +96,15 @@ Notebook resolution, file creation, and entry conventions belong in
 `notebooks.py`; ways to edit, browse, search, or select belong in `notes.zsh`.
 Keep external-tool composition in the shell helpers; the one exception is the
 viewer table in `config.py`, which holds each viewer's commands as data, printed
-and never run. This file is authoritative for goals and principles; the shell
-header is a reminder.
+and never run. The header of `notes.zsh` is a reminder of the principles; the
+files named above are authoritative.
 
 ## Deferred on purpose
 
 Waiting on usage, not anticipation: `nt`/`ng` shortcuts, host-specific notebooks
-(use `-n prod-api`), calendar as a notebook kind. Outside the MVP: indexing,
-SQLite, tags, backlinks, frontmatter, git history, sync, registries, TUI/GUI,
-MCP. Check this list before extending.
+(use `-n prod-api`), calendar as a notebook kind, a command for a note with its
+own timestamp. Outside the MVP: indexing, SQLite, tags, backlinks, frontmatter,
+git history, sync, registries, TUI/GUI, MCP. Check this list before extending.
 
 ## Install
 

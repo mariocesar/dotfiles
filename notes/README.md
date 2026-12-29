@@ -36,9 +36,10 @@ Each `--entry` call appends another heading, even within the same minute.
 Existing text is preserved; plain `today` does not append anything.
 
 `notes --help` lists the zsh shortcuts in `notes.zsh`. They open the editor from
-`~/.config/notes/config.toml`, else `$EDITOR`; `nb` and `ne` pick a note with
-fzf: `nb` views it and `ne` edits it. The viewer, which also renders the fzf
-preview, is `plain`, `nvim`, `glow` or `leaf` in the same file, else `glow`:
+`~/.config/notes/config.toml`, else `$EDITOR`, else `vi`; `notesrc` edits that
+file, always with `$EDITOR`; `nb` and `ne` pick a note with fzf: `nb` views it
+and `ne` edits it. The viewer, which also renders the fzf preview, is `plain`,
+`nvim`, `glow` or `leaf` in the same file, else `glow`:
 
 ```toml
 editor = "nvim"
@@ -53,8 +54,9 @@ so edits are live. `.zshrc` loads the shortcuts and completion, after
 `compinit`:
 
 ```
-command -v notes >/dev/null && eval "$(notes zsh)"
+command_exists notes && eval "$(notes zsh)"
 ```
 
 The shortcuts use the viewer (`glow` by default), `rg`, `fd` and `fzf`; `git`
-makes notebooks follow the repository root.
+makes notebooks follow the repository root. `notes doctor` checks the install
+and all of these.
