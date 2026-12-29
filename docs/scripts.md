@@ -32,6 +32,9 @@ is in `AGENTS.md`; how its Python is written is in `docs/python.md`.
   --quiet --script` plus a `# /// script` block. No venv, no requirements file.
 - A uv script that outgrows one file, like `cctop`, keeps its header and imports
   a package of its name at the root of the repo.
+- A tool that needs its own tests, pinned dependencies and checks, like `notes`,
+  is a uv project at the root of the repo instead, with no script in `home/`. A
+  `postinstall/common/` hook installs it with `uv tool install --editable`.
 
 ## Behavior
 

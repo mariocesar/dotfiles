@@ -51,10 +51,11 @@ can use. Put a file in the wrong bucket and it lands on the wrong machine — bu
 there is no list to forget to update.
 
 `home/` holds only what gets installed; the rest of the root is the project
-around it (`install.py`, `postinstall/`, `docs/`, `uses/`, and `cctop/`, the
-package behind that command) and is never walked. Inside a bucket, `git ls-files` decides: tracked files plus new ones git doesn't
-ignore, so junk (`.DS_Store`, `*.pyc`, `*~`) is kept out by `.gitignore`, and a
-file it ignores never gets linked.
+around it (`install.py`, `postinstall/`, `docs/`, `uses/`, `cctop/`, the package
+behind that command, and `notes/`, a uv project that `postinstall/` installs)
+and is never walked. Inside a bucket, `git ls-files` decides: tracked files plus
+new ones git doesn't ignore, so junk (`.DS_Store`, `*.pyc`, `*~`) is kept out by
+`.gitignore`, and a file it ignores never gets linked.
 
 The platform bucket is installed after `common/`, so a path present in both is
 **deliberately** won by the platform — the run prints `… from common overridden
@@ -142,5 +143,6 @@ statement in prose.
   per-OS steps, like `sysupgrade` and `pkgsync`, is a `home/common/` runner over
   a `<name>.d/` whose parts sit in the buckets they apply to; a part sharing
   `linux/` with another distro's checks `/etc/os-release` and exits 0.
-- No tests. Sanity-check with `python3.13 install.py --fake`, or reload the tool
+- No tests, except in `notes/`: run `just test` and `just check` there. For the
+  rest, sanity-check with `python3.13 install.py --fake`, or reload the tool
   directly (`source ~/.zshrc`, `:source %`).

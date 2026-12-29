@@ -1,0 +1,14 @@
+# Run the tests in the uv tool's venv, where postinstall/common/71-notes.sh puts pytest
+test *args:
+    "$(uv tool dir)/notes/bin/pytest" {{args}}
+
+# Lint, check formatting and type-check, with ruff and ty run by uv
+check:
+    uv tool run ruff check
+    uv tool run ruff format --check
+    uv tool run ty check --python "$(uv tool dir)/notes"
+
+# Sort imports and format the given files, or the whole project
+format *files:
+    uv tool run ruff check --select I --fix --quiet {{files}}
+    uv tool run ruff format {{files}}

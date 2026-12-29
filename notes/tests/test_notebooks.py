@@ -1,0 +1,178 @@
+import datetime as dt
+import subprocess
+
+import pytest
+
+from notes import notebooks
+from notes.utils import NotesError
+
+
+NOW = dt.datetime(2026, 10, 3, 14, 35)
+
+
+def git_init(path):
+    subprocess.run(["git", "init", "--quiet", path], check=True)
+
+
+def test_home_notebook_mirrors_cwd(home, cd):
+    cd(home / "Projects/foo")
+    assert notebooks.home_notebook() == home / ".notes/home/Projects/foo"
+
+
+def test_home_notebook_is_the_git_root(home, cd):
+    git_init(home / "Projects/foo")
+    cd(home / "Projects/foo/src/deep")
+    assert notebooks.home_notebook() == home / ".notes/home/Projects/foo"
+
+
+def test_home_notebook_keeps_the_logical_path_of_a_symlinked_repo(home, cd):
+    git_init(home.parent / "elsewhere/repo")
+    (home / "work").symlink_to(home.parent / "elsewhere/repo")
+    cd(home / "work/sub")
+    assert notebooks.home_notebook() == home / ".notes/home/work"
+
+
+def test_home_notebook_through_a_symlink_inside_the_repo(home, cd):
+    git_init(home / "repo")
+    (home / "repo/real/deep").mkdir(parents=True)
+    (home / "repo/link").symlink_to("real/deep")
+    cd(home / "repo/link")
+    assert notebooks.home_notebook() == home / ".notes/home/repo"
+
+
+def test_home_notebook_without_git_is_cwd(home, cd, monkeypatch):
+    git_init(home / "repo")
+    cd(home / "repo/sub")
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert notebooks.home_notebook() == home / ".notes/home/repo/sub"
+
+
+def test_home_notebook_inside_the_library_is_itself(home, cd):
+    cd(home / ".notes/named/journal/2026")
+    assert notebooks.home_notebook() == home / ".notes/named/journal/2026"
+
+
+def test_home_notebook_through_the_project_link_is_the_notebook(home, cd):
+    git_init(home / "Projects/foo")
+    cd(home / "Projects/foo")
+    cd(notebooks.link(notebooks.resolve()))
+    assert notebooks.home_notebook() == home / ".notes/home/Projects/foo"
+    assert not (home / ".notes/home/Projects/foo/.notes").exists()
+
+
+def test_home_notebook_outside_home_fails(home, cd):
+    cd(home.parent / "outside")
+    with pytest.raises(NotesError, match=r"outside is outside \$HOME"):
+        notebooks.home_notebook()
+
+
+def test_named_notebook(home):
+    assert notebooks.named_notebook("prod-api.v2") == home / ".notes/named/prod-api.v2"
+
+
+@pytest.mark.parametrize("name", ["", "bad name", "../escape", ".hidden", "a/b"])
+def test_named_notebook_rejects_invalid_names(name):
+    with pytest.raises(NotesError, match="invalid notebook name"):
+        notebooks.named_notebook(name)
+
+
+def test_resolve_creates_the_notebook(home, cd):
+    assert notebooks.resolve("scratch") == home / ".notes/named/scratch"
+    assert (home / ".notes/named/scratch").is_dir()
+    cd(home / "Projects/foo")
+    assert notebooks.resolve() == home / ".notes/home/Projects/foo"
+    assert (home / ".notes/home/Projects/foo").is_dir()
+
+
+def test_link_is_at_the_git_root_and_excluded(home, cd):
+    git_init(home / "Projects/foo")
+    cd(home / "Projects/foo/src")
+    notebook = notebooks.resolve()
+    assert notebooks.link(notebook) == home / "Projects/foo/.notes"
+    assert (home / "Projects/foo/.notes").readlink() == notebook
+    assert "/.notes" in (home / "Projects/foo/.git/info/exclude").read_text().splitlines()
+
+
+def test_link_twice_changes_nothing(home, cd):
+    git_init(home / "Projects/foo")
+    cd(home / "Projects/foo")
+    notebook = notebooks.resolve()
+    assert notebooks.link(notebook) == notebooks.link(notebook)
+    assert (home / "Projects/foo/.git/info/exclude").read_text().splitlines().count("/.notes") == 1
+    assert list(notebook.iterdir()) == []
+
+
+def test_link_without_git_is_in_cwd(home, cd):
+    cd(home / "Projects/foo")
+    assert notebooks.link(notebooks.resolve()) == home / "Projects/foo/.notes"
+
+
+def test_link_never_replaces_a_directory(home, cd):
+    cd(home / "Projects/foo/.notes")
+    cd(home / "Projects/foo")
+    with pytest.raises(NotesError, match=r"foo/\.notes exists and is not a link to"):
+        notebooks.link(notebooks.resolve())
+    assert not (home / "Projects/foo/.notes").is_symlink()
+
+
+def test_link_never_replaces_a_link_to_another_notebook(home, cd):
+    cd(home / "Projects/foo")
+    notebooks.link(notebooks.resolve("global"))
+    with pytest.raises(NotesError, match=r"foo/\.notes exists and is not a link to"):
+        notebooks.link(notebooks.resolve())
+    assert (home / "Projects/foo/.notes").readlink() == home / ".notes/named/global"
+
+
+def test_link_inside_the_library_fails(home, cd):
+    cd(home / ".notes/named/journal")
+    with pytest.raises(NotesError, match="inside the library"):
+        notebooks.link(notebooks.resolve())
+
+
+def test_notes_file_keeps_existing_text():
+    notebook = notebooks.resolve("scratch")
+    file = notebooks.notes_file(notebook)
+    assert file == notebook / "notes.md"
+    file.write_text("kept\n")
+    assert notebooks.notes_file(notebook).read_text() == "kept\n"
+
+
+def test_note_files_are_the_markdown_files_sorted():
+    notebook = notebooks.resolve("journal")
+    notes = notebooks.notes_file(notebook)
+    today = notebooks.today_file(notebook, NOW)
+    earlier = notebooks.today_file(notebook, NOW - dt.timedelta(days=3))
+    (notebook / "todo.txt").touch()
+    assert notebooks.note_files(notebook) == [earlier, today, notes]
+
+
+def test_today_file_is_one_file_per_day():
+    notebook = notebooks.resolve("journal")
+    file = notebooks.today_file(notebook, NOW)
+    assert file == notebook / "2026/10/2026-10-03.md"
+    file.write_text("kept\n")
+    assert notebooks.today_file(notebook, NOW.replace(hour=23)) == file
+    assert file.read_text() == "kept\n"
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("", "## 14:35\n\n"),
+        ("text", "text\n\n## 14:35\n\n"),
+        ("text\n", "text\n\n## 14:35\n\n"),
+        ("text\n\n", "text\n\n## 14:35\n\n"),
+    ],
+)
+def test_today_entry_appends_a_heading_after_a_blank_line(before, after):
+    notebook = notebooks.resolve("journal")
+    notebooks.today_file(notebook, NOW).write_text(before)
+    file = notebooks.today_file(notebook, NOW, entry=True)
+    assert file.read_text() == after
+
+
+def test_today_entry_appends_on_every_call():
+    notebook = notebooks.resolve("journal")
+    notebooks.today_file(notebook, NOW, entry=True)
+    file = notebooks.today_file(notebook, NOW, entry=True)
+    assert file.read_text() == "## 14:35\n\n## 14:35\n\n"

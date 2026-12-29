@@ -1,0 +1,110 @@
+import re
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from notes import cli
+
+
+def notes(*args):
+    """The command's stdout; exceptions propagate instead of becoming exit codes."""
+    return CliRunner().invoke(cli.app, args, catch_exceptions=False).stdout
+
+
+def test_bare_notes_prints_help(home):
+    assert "Usage:" in notes()
+    assert not (home / ".notes").exists()
+
+
+def test_path(home, cd):
+    cd(home / "Projects/foo")
+    assert notes("path") == f"{home}/.notes/home/Projects/foo\n"
+    assert notes("-n", "scratch", "path") == f"{home}/.notes/named/scratch\n"
+    assert (home / ".notes/named/scratch").is_dir()
+
+
+def test_file(home):
+    assert notes("-n", "scratch", "file") == f"{home}/.notes/named/scratch/notes.md\n"
+    assert (home / ".notes/named/scratch/notes.md").is_file()
+
+
+def test_today(home):
+    out = notes("-n", "journal", "today")
+    assert re.fullmatch(
+        rf"{re.escape(str(home))}/\.notes/named/journal/\d{{4}}/\d\d/\d{{4}}-\d\d-\d\d\.md\n", out
+    )
+    assert Path(out.strip()).read_text() == ""
+
+
+def test_today_entry():
+    file = Path(notes("-n", "journal", "today", "--entry").strip())
+    assert re.fullmatch(r"## \d\d:\d\d\n\n", file.read_text())
+
+
+def test_list(home):
+    notes("-n", "scratch", "file")
+    assert notes("-n", "scratch", "list") == f"{home}/.notes/named/scratch/notes.md\n"
+
+
+def test_link(home, cd):
+    cd(home / "Projects/foo")
+    assert notes("link") == f"{home}/Projects/foo/.notes\n"
+    assert (home / "Projects/foo/.notes").readlink() == home / ".notes/home/Projects/foo"
+
+
+def test_config(home):
+    assert notes("config") == f"{home}/.config/notes/config.toml\n"
+    assert (home / ".config/notes/config.toml").is_file()
+
+
+def test_config_prints_a_broken_config_to_fix_it(home):
+    file = home / ".config/notes/config.toml"
+    file.parent.mkdir(parents=True)
+    file.write_text("editor = \n")
+    assert notes("config") == f"{file}\n"
+
+
+def test_editor(monkeypatch):
+    monkeypatch.setenv("EDITOR", "nano")
+    assert notes("editor") == "nano\n"
+
+
+def test_viewer():
+    assert notes("viewer") == "glow -p\n"
+
+
+def test_preview():
+    assert notes("preview") == "glow -s dark -w $FZF_PREVIEW_COLUMNS\n"
+
+
+def test_zsh_prints_the_shell_code():
+    out = notes("zsh")
+    assert "function n {" in out
+    assert "compdef _notes_completion notes" in out
+
+
+def test_zsh_completes_notes_as_typer_does():
+    # the script --show-completion prints, without guessing the shell from the parent process
+    env = {"_NOTES_COMPLETE": "source_zsh"}
+    script = CliRunner().invoke(cli.app, env=env, prog_name="notes").stdout
+    call = next(line.strip() for line in script.splitlines() if "_NOTES_COMPLETE" in line)
+    assert call in notes("zsh")
+
+
+def test_name_completes_named_notebooks(home):
+    for name in ["journal", "jobs", "global"]:
+        (home / ".notes/named" / name).mkdir(parents=True)
+    env = {"_NOTES_COMPLETE": "complete_zsh", "_TYPER_COMPLETE_ARGS": "notes -n j"}
+    out = CliRunner().invoke(cli.app, env=env, prog_name="notes").stdout
+    assert '"jobs"\n"journal"' in out
+    assert "global" not in out
+
+
+def test_errors_go_to_stderr_with_status_1(capsys):
+    with pytest.raises(SystemExit) as exit:
+        cli.main(["-n", "bad name", "path"])
+    assert exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "notes: invalid notebook name 'bad name'\n"
