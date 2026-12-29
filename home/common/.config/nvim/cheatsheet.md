@@ -139,7 +139,7 @@ pastes. `:%y` copies the whole buffer.
 
 |                             |                                                                       |
 | --------------------------- | --------------------------------------------------------------------- |
-| `,ww` · `:WriterMode`       | On / off. Insert dims the rest, normal shows spelling; it saves alone |
+| `,ww` · `:WriterMode`       | On / off. Insert dims the rest, normal shows spelling and `unsaved`   |
 | `:WriterToc`                | Headings and their word counts on the left; `<CR>` goes to one        |
 | `:WriterSpell es`           | Languages to check in this document: `es`, `en`, or `es en`           |
 | `:WriterUnwrap`             | One line per paragraph, in the document or a selection                |

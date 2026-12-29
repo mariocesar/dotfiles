@@ -80,7 +80,9 @@ if not global.vscode then
 
   -- The default bar already shows problem counts and the ruler; add the branch and LSP progress
   local statusline = vim.api.nvim_get_option_info2("statusline", {}).default
-  opt.statusline = (statusline:gsub("%%=", "%%( %%{get(b:, 'gitsigns_head', '')}%%)%%=%%( %%{v:lua.vim.lsp.status()}%%)", 1))
+  statusline = statusline:gsub("%%=", "%%( %%{get(b:, 'gitsigns_head', '')}%%)%%=%%( %%{v:lua.vim.lsp.status()}%%)", 1)
+  -- A word instead of [+], to notice a session opened without nvim-autosave
+  opt.statusline = (statusline:gsub("%%m", "%%#Comment#%%{&modified && empty(&buftype) ? 'unsaved' : &modifiable ? '' : '[-]'}%%*", 1))
 
   -- Window title in the form: "file - project"
   opt.title = true

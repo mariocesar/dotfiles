@@ -6,9 +6,9 @@ Set Height 720
 Set Framerate 15
 
 Hide
-# A copy, because the mode saves by itself.
+# A copy, because nvim-autosave writes to it.
 Type "mkdir -p /tmp/vhs-writer && cp uses/tapes/writer-sample.md /tmp/vhs-writer/bread.md" Enter
-Type "XDG_STATE_HOME=/tmp/vhs-nvim nvim /tmp/vhs-writer/bread.md -c WriterMode" Enter
+Type "XDG_STATE_HOME=/tmp/vhs-nvim nvim-autosave /tmp/vhs-writer/bread.md -c WriterMode" Enter
 Sleep 2.5s
 Show
 Sleep 1.2s

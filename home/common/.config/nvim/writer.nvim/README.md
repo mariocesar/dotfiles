@@ -6,7 +6,8 @@ reviewing.
 While drafting, everything but the current paragraph is dimmed and nothing is
 marked as wrong. Back in normal mode the spelling marks return, with the word
 counts of the section and the document. Only prose counts, not code or link
-targets, and the document saves itself.
+targets. The mode doesn't save the document: a dim `unsaved` beside the counts
+tells when it has changes that aren't on disk.
 
 | Command              | What it does                                                        |
 | -------------------- | ------------------------------------------------------------------- |

@@ -156,11 +156,13 @@ end
 local function count()
   local doc = document.read(state.saved.buf)
   local heading = doc.headings[document.heading_at(doc, api.nvim_win_get_cursor(state.win)[1] - 1)]
-  local text = '%=' .. document.format(doc.words)
+  local unsaved = "%{&modified ? 'unsaved   ' : ''}"
+  local text = '%=' .. unsaved .. document.format(doc.words)
   if heading then
     local title = heading.text:gsub('%%', '%%%%')
-    text = ('%%<%s%%=%s / %s'):format(
+    text = ('%%<%s%%=%s%s / %s'):format(
       title,
+      unsaved,
       document.format(heading.words),
       document.format(doc.words)
     )
@@ -260,10 +262,6 @@ function M.start()
     })
   end
 
-  -- the same rule as nvim-autosave
-  on({ 'InsertLeave', 'TextChanged', 'FocusLost', 'BufLeave' }, function()
-    if api.nvim_buf_get_name(0) ~= '' then vim.cmd('silent update') end
-  end)
   on('BufLeave', unstyle)
   api.nvim_create_autocmd('BufEnter', {
     group = group,
@@ -276,7 +274,7 @@ function M.start()
   on('CursorMoved', count)
   on('TextChanged', review)
   on('InsertEnter', function()
-    set_window({ spell = false, list = false })
+    set_window({ spell = false, list = false, statusline = blank.statusline })
     breaks.hide(state.saved.buf)
     dim()
   end)
