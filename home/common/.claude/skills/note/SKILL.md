@@ -1,31 +1,60 @@
 ---
 name: note
-description: Write or update a note in the user's notes library, ~/.notes — a plan, review, research write-up, decision or handoff for another session. Use for /note and when the user asks to write something up as a note, save findings for later, or leave a handoff.
-argument-hint: "[what to write up, or the note to update]"
+description: Add to, write, update or read the user's notes in ~/.notes, by project or in a named notebook — a one-line entry or todo, a full note (plan, review, research write-up, decision, handoff), or what a notebook says about something. Use for /note and for requests like "add a todo in my notes", "make a note about it", "update the notebook", "create a note in the notebook X", "what does my notebook X say about this".
+argument-hint: "[what to add, write up, update or look up]"
 ---
 
-Write or update one note in the user's notes library: `$ARGUMENTS`. With no
-argument, write up what this session just found or decided.
+Do this with the user's notes: `$ARGUMENTS`. With no argument, write up what
+this session just found or decided.
+
+The `notes` command finds the notebook, and the notes in it are plain Markdown
+files. Run `notes --help` first and take the operations from it: resolving a
+notebook, listing titles and names, searching. The zsh shortcuts it lists open
+an editor or fzf: they are the user's, not yours.
+
+## Which notebook
+
+- "My notes", "the notebook", "the project's notes", `.notes`, or none named:
+  this project's.
+- "The notebook X", "my X notebook": the named one. List the names first, since
+  a misspelled one is created without a word. If X isn't there, take the obvious
+  match and say so, or ask before creating it.
+- What applies across projects: `global`.
+- A handoff for a session in another project: that project's, resolved from its
+  directory.
+
+A notebook may have a front page, a `README.md` or a `notes.md` that introduces
+it or links its notes. Read it before writing there, and follow its layout, its
+language and its list of notes. A `notes.md` of loose jottings is not one: it is
+the user's own, like the journal, so write in it only when they name it.
+
+## How much
+
+Do the size asked for, not the next one up.
+
+- **Entry**: "add a todo", "make a note entry", "note to remember X". Find the
+  file, add one line in the user's words, done. Don't look into whether it is
+  true, already done or explained somewhere: that is for whoever picks it up. It
+  goes where the notebook already keeps its todos (`TODO.md`, `todo.md`,
+  `BACKLOG.md`, a todo heading), in that file's format; else in a new `TODO.md`,
+  under `## Quick entries`.
+- **Note**: a plan, a finding, a decision, a handoff. The sections below.
+- **Question**: "what does my notebook X say about this". Only read. Quote the
+  lines and name their file, and keep what the notes say apart from what you
+  infer. If they don't say, answer that.
+
+## A note
 
 The reader starts cold: the user in a few months, or another session that has
 none of this conversation.
 
-## Where it goes
-
-- What belongs to this project: its notebook, `notes path`.
-- What applies across projects: `notes -n global path`.
-- A handoff for a session in another project: that project's notebook. Run
-  `notes path` from its directory.
-- One note per topic, `<topic>.md` in kebab-case at the notebook's root. Look
-  first (`notes list`, then `rg --hidden <term> ~/.notes`) and update the note
-  that already covers it instead of writing a second one.
-- `notes.md` and the dated journal files are the user's own: leave them unless
-  the user names them.
-
-## Shape
+One note per topic, `<topic>.md` in kebab-case at the notebook's root. Look at
+the titles first, then search the library, and update the note that already
+covers it instead of writing a second one.
 
 - The title says the conclusion or the job, not the subject: `IPv6 on the new
-  ISP: works, but slower than IPv4`, not `IPv6 notes`.
+  ISP: works, but slower than IPv4`, not `IPv6 notes`. Titles are how a note is
+  found later.
 - The first paragraph is the state and its date: what was done, what is
   decided, what is pending. Absolute dates.
 - If the reader has something to do, the steps come next, numbered, with the
@@ -42,9 +71,13 @@ none of this conversation.
 ## Updating
 
 A note says what is true now. Change the text, the title if the conclusion
-moved, and the date; do not append a log of changes. If the notebook keeps an
-index (`README.md`), keep the note's line there current.
+moved, and the date; do not append a log of changes. Keep its line current in
+the front page and in the `TODO.md`, if they list it.
+
+"Update the notebook with today's status" means the notes and todos that today's
+work touched. Write a new note only for work that none of them covers.
 
 ## After
 
-Reply with the note's full path and one line: its state.
+Reply with the file's full path and one line: the entry added, or the note's
+state.
