@@ -160,7 +160,7 @@
                             {
                                 "from": {
                                     "key_code": "b",
-                                    "modifiers": { "mandatory": ["right_command"] }
+                                    "modifiers": { "mandatory": ["right_command"], "optional": ["caps_lock"] }
                                 },
                                 "to": [{ "software_function": { "open_application": { "bundle_identifier": "app.zen-browser.zen" } } }],
                                 "type": "basic"
@@ -168,7 +168,7 @@
                             {
                                 "from": {
                                     "key_code": "e",
-                                    "modifiers": { "mandatory": ["right_command"] }
+                                    "modifiers": { "mandatory": ["right_command"], "optional": ["caps_lock"] }
                                 },
                                 "to": [{ "software_function": { "open_application": { "bundle_identifier": "com.apple.finder" } } }],
                                 "type": "basic"
@@ -176,7 +176,7 @@
                             {
                                 "from": {
                                     "key_code": "s",
-                                    "modifiers": { "mandatory": ["right_command"] }
+                                    "modifiers": { "mandatory": ["right_command"], "optional": ["caps_lock"] }
                                 },
                                 "to": [{ "software_function": { "open_application": { "bundle_identifier": "com.tinyspeck.slackmacgap" } } }],
                                 "type": "basic"
@@ -184,20 +184,60 @@
                         ]
                     },
                     {
-                        "description": "Tap left_command for the ABC layout, right_command for Latin American.",
+                        "description": "Double-tap left_command for the ABC layout, right_command for Latin American.",
                         "manipulators": [
                             {
-                                "from": { "key_code": "left_command" },
+                                "conditions": [{ "type": "variable_if", "name": "left_command_tapped", "value": 1 }],
+                                "from": {
+                                    "key_code": "left_command",
+                                    "modifiers": { "optional": ["caps_lock"] }
+                                },
                                 "to": [{ "key_code": "left_command" }],
                                 "to_if_alone": [{ "select_input_source": { "input_source_id": "^com\\.apple\\.keylayout\\.ABC$" } }],
                                 "parameters": { "basic.to_if_alone_timeout_milliseconds": 250 },
                                 "type": "basic"
                             },
                             {
-                                "from": { "key_code": "right_command" },
+                                "from": {
+                                    "key_code": "left_command",
+                                    "modifiers": { "optional": ["caps_lock"] }
+                                },
+                                "to": [
+                                    { "set_variable": { "name": "left_command_tapped", "value": 1 } },
+                                    { "key_code": "left_command" }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [{ "set_variable": { "name": "left_command_tapped", "value": 0 } }],
+                                    "to_if_canceled": [{ "set_variable": { "name": "left_command_tapped", "value": 0 } }]
+                                },
+                                "parameters": { "basic.to_delayed_action_delay_milliseconds": 300 },
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [{ "type": "variable_if", "name": "right_command_tapped", "value": 1 }],
+                                "from": {
+                                    "key_code": "right_command",
+                                    "modifiers": { "optional": ["caps_lock"] }
+                                },
                                 "to": [{ "key_code": "right_command" }],
                                 "to_if_alone": [{ "select_input_source": { "input_source_id": "^com\\.apple\\.keylayout\\.LatinAmerican$" } }],
                                 "parameters": { "basic.to_if_alone_timeout_milliseconds": 250 },
+                                "type": "basic"
+                            },
+                            {
+                                "from": {
+                                    "key_code": "right_command",
+                                    "modifiers": { "optional": ["caps_lock"] }
+                                },
+                                "to": [
+                                    { "set_variable": { "name": "right_command_tapped", "value": 1 } },
+                                    { "key_code": "right_command" }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [{ "set_variable": { "name": "right_command_tapped", "value": 0 } }],
+                                    "to_if_canceled": [{ "set_variable": { "name": "right_command_tapped", "value": 0 } }]
+                                },
+                                "parameters": { "basic.to_delayed_action_delay_milliseconds": 300 },
                                 "type": "basic"
                             }
                         ]
