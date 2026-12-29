@@ -56,6 +56,28 @@
                         ]
                     },
                     {
+                        "description": "shift+caps_lock is the real Caps Lock, to turn it off when it gets on before Karabiner grabs the keyboard.",
+                        "manipulators": [
+                            {
+                                "from": {
+                                    "key_code": "caps_lock",
+                                    "modifiers": {
+                                        "mandatory": ["shift"],
+                                        "optional": ["any"]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "caps_lock",
+                                        "hold_down_milliseconds": 200
+                                    },
+                                    { "key_code": "vk_none" }
+                                ],
+                                "type": "basic"
+                            }
+                        ]
+                    },
+                    {
                         "description": "Change caps_lock to Command if pressed with other keys, to escape if pressed alone.",
                         "manipulators": [
                             {
