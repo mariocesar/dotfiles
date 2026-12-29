@@ -1,6 +1,6 @@
 ---
 name: note
-description: Add to, write, update or read the user's notes in ~/.notes, by project or in a named notebook — a one-line entry or todo, a full note (plan, review, research write-up, decision, handoff), or what a notebook says about something. Use for /note and for requests like "add a todo in my notes", "make a note about it", "update the notebook", "create a note in the notebook X", "what does my notebook X say about this".
+description: Add to, write, update or read the user's notes in ~/.notes, by project or in a named notebook — a one-line entry or todo, a full note (plan, review, research write-up, decision, handoff), or what a notebook says about something. Use for /note and for requests like "add a todo in my notes", "make a note about it", "update the notebook", "create a note in the notebook X", "what does my notebook X say about this", "read the todo about X", "what's pending on X".
 argument-hint: "[what to add, write up, update or look up]"
 ---
 
@@ -53,6 +53,11 @@ Do the size asked for, not the next one up.
 - **Question**: "what does my notebook X say about this". Only read. Quote the
   lines and name their file, and keep what the notes say apart from what you
   infer. If they don't say, answer that.
+- **Todo lookup**: "read the todo about X", "what's pending on X". Read the
+  file `notes todo` prints, whole: it is short, and X may be worded another
+  way. Then read the note the entry links to. Search the notebook only if no
+  entry matches. Reply with the entry and the note's state, and offer the
+  check or step it calls for instead of running it.
 
 ## A note
 
