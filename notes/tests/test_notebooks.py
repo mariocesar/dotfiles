@@ -182,41 +182,42 @@ def test_todo_file_keeps_existing_text():
 
 
 def test_note_files_are_the_markdown_files_sorted():
-    notebook = notebooks.resolve("journal")
+    notebook = notebooks.resolve("scratch")
     notes = notebooks.notes_file(notebook)
-    today = notebooks.today_file(notebook, NOW)
-    earlier = notebooks.today_file(notebook, NOW - dt.timedelta(days=3))
+    todo = notebooks.todo_file(notebook)
+    (notebook / "plans").mkdir()
+    (notebook / "plans/one.md").touch()
     (notebook / "todo.txt").touch()
-    assert notebooks.note_files(notebook) == [earlier, today, notes]
+    assert notebooks.note_files(notebook) == [todo, notes, notebook / "plans/one.md"]
 
 
-def test_today_file_is_one_file_per_day():
-    notebook = notebooks.resolve("journal")
-    file = notebooks.today_file(notebook, NOW)
-    assert file == notebook / "2026/10/2026-10-03.md"
+def test_journal_file_is_one_per_notebook():
+    notebook = notebooks.resolve("scratch")
+    file = notebooks.journal_file(notebook, NOW)
+    assert file == notebook / "JOURNAL.md"
+    assert file.read_text() == "# Journal: scratch\n"
     file.write_text("kept\n")
-    assert notebooks.today_file(notebook, NOW.replace(hour=23)) == file
-    assert file.read_text() == "kept\n"
+    assert notebooks.journal_file(notebook, NOW + dt.timedelta(days=1)).read_text() == "kept\n"
 
 
 @pytest.mark.parametrize(
     ("before", "after"),
     [
-        ("", "## 14:35\n\n"),
-        ("text", "text\n\n## 14:35\n\n"),
-        ("text\n", "text\n\n## 14:35\n\n"),
-        ("text\n\n", "text\n\n## 14:35\n\n"),
+        ("", "## 2026-10-03 14:35\n\n"),
+        ("text", "text\n\n## 2026-10-03 14:35\n\n"),
+        ("text\n", "text\n\n## 2026-10-03 14:35\n\n"),
+        ("text\n\n", "text\n\n## 2026-10-03 14:35\n\n"),
     ],
 )
-def test_today_entry_appends_a_heading_after_a_blank_line(before, after):
-    notebook = notebooks.resolve("journal")
-    notebooks.today_file(notebook, NOW).write_text(before)
-    file = notebooks.today_file(notebook, NOW, entry=True)
+def test_journal_entry_appends_a_heading_after_a_blank_line(before, after):
+    notebook = notebooks.resolve("scratch")
+    notebooks.journal_file(notebook, NOW).write_text(before)
+    file = notebooks.journal_file(notebook, NOW, entry=True)
     assert file.read_text() == after
 
 
-def test_today_entry_appends_on_every_call():
-    notebook = notebooks.resolve("journal")
-    notebooks.today_file(notebook, NOW, entry=True)
-    file = notebooks.today_file(notebook, NOW, entry=True)
-    assert file.read_text() == "## 14:35\n\n## 14:35\n\n"
+def test_journal_entry_appends_on_every_call():
+    notebook = notebooks.resolve("scratch")
+    notebooks.journal_file(notebook, NOW, entry=True)
+    file = notebooks.journal_file(notebook, NOW, entry=True)
+    assert file.read_text() == "# Journal: scratch\n\n" + "## 2026-10-03 14:35\n\n" * 2

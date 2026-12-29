@@ -17,13 +17,17 @@ one gets in the way, change it here instead of working around it.
 - **Identity**: what makes a notebook the same one everywhere: the container's
   path below `$HOME`, as the shell shows it, symlinks kept. It is never a hash,
   a flattened name or a git remote.
-- **Note**: a Markdown file in a notebook. It is named for its purpose, in
-  capitals, when any notebook can have one, else for its topic, in kebab-case.
-  - *Todo*: `TODO.md`, one per notebook, its open work.
-  - *Ongoing*: `notes.md`, one per notebook, updated over time.
-  - *Daily*: one file per day, in the journal.
-- **Entry**: a `## HH:MM` heading in the daily note and what is written under
-  it.
+- **Note**: a Markdown file in a notebook, named for its topic in kebab-case,
+  unless it is a special one.
+- **Special note**: one that any notebook can have, one of each, at its root.
+  Its name is a noun in capitals that says what is in it and what it is for.
+  Anything temporary, or that a notebook has several of, is an ordinary note.
+  - *Todo*, `TODO.md`: open work, or an index to the notes that hold it.
+  - *Journal*, `JOURNAL.md`: what the owner did and thought, by date.
+- **Loose page**: `notes.md`, for what has no place yet. It has no stated
+  purpose, so it is not a special note.
+- **Entry**: a `## YYYY-MM-DD HH:MM` heading in a journal and what is written
+  under it.
 - **Link**: `.notes` in a checkout, pointing to its container's notebook, for
   tools that read only the project.
 - **Shortcut**: a shell function that hands a path from notes to another tool.

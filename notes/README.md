@@ -12,7 +12,7 @@ notes path                 # ~/.notes/home/<git root relative to $HOME>
 notes file                 # that notebook's notes.md
 notes todo                 # that notebook's TODO.md
 notes list                 # every note in it, one path per line
-notes today                # ~/.notes/named/journal/YYYY/MM/YYYY-MM-DD.md
+notes journal              # that notebook's JOURNAL.md
 notes link                 # <git root>/.notes, a link to the notebook
 ```
 
@@ -20,21 +20,21 @@ notes link                 # <git root>/.notes, a link to the notebook
 like coding agents, can read the notes. In a git repository it adds `/.notes` to
 `.git/info/exclude`, so the link is never committed.
 
-`today` returns one file per day, always in the `journal` notebook. Add
-`--entry` to append a heading using the current local time, followed by a blank
-line:
+`TODO.md` and `JOURNAL.md` are special notes: every notebook can have one of
+each, so there is no file name to remember. `--entry` appends a heading with the
+local date and time to the journal, followed by a blank line:
 
 ```sh
-notes today --entry
-nj --entry  # append the heading and open today's journal
+notes journal --entry
+n journal --entry  # append the heading and open the journal
+nj --entry         # the same for the journal notebook, from anywhere
 ```
 
 ```markdown
-## 14:35
+## 2026-12-29 14:35
 ```
 
-Each `--entry` call appends another heading, even within the same minute.
-Existing text is preserved; plain `today` does not append anything.
+Each `--entry` call appends another heading. Existing text is preserved.
 
 `notes --help` lists the zsh shortcuts in `notes.zsh`. They open the editor from
 `~/.config/notes/config.toml`, else `$EDITOR`, else `vi`; `notesrc` edits that

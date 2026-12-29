@@ -36,7 +36,5 @@ another machine belongs to the tool that syncs it.
 
 ## Open
 
-1. `today` always means the journal, so `notes -n NAME today` ignores the name
-   without saying so. Refuse it, or give it a meaning.
-2. Agents write in the same notebooks as the owner, and nothing in a file says
+1. Agents write in the same notebooks as the owner, and nothing in a file says
    whose it is.

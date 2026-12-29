@@ -35,17 +35,15 @@ def test_todo(home, cd):
     assert notes("-n", "scratch", "todo") == f"{home}/.notes/named/scratch/TODO.md\n"
 
 
-def test_today(home):
-    out = notes("-n", "journal", "today")
-    assert re.fullmatch(
-        rf"{re.escape(str(home))}/\.notes/named/journal/\d{{4}}/\d\d/\d{{4}}-\d\d-\d\d\.md\n", out
-    )
-    assert Path(out.strip()).read_text() == ""
+def test_journal(home, cd):
+    cd(home / "Projects/foo")
+    assert notes("journal") == f"{home}/.notes/home/Projects/foo/JOURNAL.md\n"
+    assert notes("-n", "journal", "journal") == f"{home}/.notes/named/journal/JOURNAL.md\n"
 
 
-def test_today_entry():
-    file = Path(notes("-n", "journal", "today", "--entry").strip())
-    assert re.fullmatch(r"## \d\d:\d\d\n\n", file.read_text())
+def test_journal_entry():
+    file = Path(notes("-n", "journal", "journal", "--entry").strip())
+    assert re.search(r"\n\n## \d{4}-\d\d-\d\d \d\d:\d\d\n\n$", file.read_text())
 
 
 def test_list(home):

@@ -25,8 +25,9 @@ EPILOG = """\
 \b
 zsh shortcuts (eval "$(notes zsh)" in .zshrc):
   n [-n NAME]        edit the notebook's notes.md
-  n [-n NAME] todo   edit the notebook's TODO.md
-  nj [--entry]       edit today's journal; optionally append a time heading
+  n todo, n journal  edit its TODO.md or its JOURNAL.md; -n NAME works too
+  nj                 edit the journal notebook's JOURNAL.md, from anywhere
+                     n journal and nj take --entry: a dated heading first
   ns PATTERN         search the notebook
   nsa PATTERN        search the whole library
   nb [-n NAME]       pick a note with fzf and view it
@@ -40,7 +41,7 @@ zsh shortcuts (eval "$(notes zsh)" in .zshrc):
 \b
 with other tools:
   nvim "$(notes file)"                    edit the persistent note
-  nvim "$(notes -n journal today)"        today's journal entry
+  nvim "$(notes journal --entry)"         write a journal entry
   glow -a "$(notes path)"                 browse the notebook
   rg --hidden postgres "$(notes path)"    search the notebook
   rg --hidden postgres ~/.notes           search everything
@@ -108,15 +109,15 @@ def todo(ctx: typer.Context) -> None:
 
 
 @app.command()
-def today(
+def journal(
     ctx: typer.Context,
     *,
     entry: Annotated[
-        bool, typer.Option("--entry", help="append a local-time heading (## HH:MM)")
+        bool, typer.Option("--entry", help="append a dated heading (## YYYY-MM-DD HH:MM)")
     ] = False,
 ) -> None:
-    """Journal today's note, as YYYY/MM/YYYY-MM-DD.md"""
-    print(notebooks.today_file(notebooks.resolve("journal"), dt.datetime.now(), entry=entry))
+    """the notebook's JOURNAL.md, what you did and thought, by date"""
+    print(notebooks.journal_file(notebooks.resolve(ctx.obj), dt.datetime.now(), entry=entry))
 
 
 @app.command("list")

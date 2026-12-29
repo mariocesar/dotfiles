@@ -2,8 +2,8 @@
 #   The filesystem is the database; notebooks are folders, notes are Markdown files.
 #   home/<path> preserves logical home-relative identity; named/<name> is explicit.
 #   Git discovers the container, never its identity.
-#   `file` is for ongoing notes; `todo` is open work; `today` is one file per day.
-#   `today --entry` appends a local-time heading to that daily file.
+#   `file` is the loose page; `todo` is open work; `journal` is dated entries.
+#   `journal --entry` appends a heading with the local date and time.
 #   Python resolves paths, creates files, and appends entries; never launches an editor.
 #   Shell helpers compose paths with tools for editing, browsing, searching, and selection.
 #   Mirrored dot-dirs (home/.ssh) are hidden: rg --hidden, fd -H, glow -a.
@@ -18,16 +18,16 @@
 # Args pass through to `notes`, so `n -n global` edits the global notebook;
 # except where the wrapped tool owns them: ns and nsa (rg pattern).
 
-# Edit this notebook's notes.md, or with todo last, its TODO.md.
+# Edit this notebook's notes.md, or the note named after it: n todo, n journal --entry.
 function n {
-  local -a note=(file)
-  # -n todo is a notebook called todo
-  [[ ${@[-1]} == todo && ${@[-2]} != (-n|--name) ]] && note=()
-  local f; f=$(notes "$@" $note) && ${=$(notes editor)} "$f"
+  local -a name
+  zparseopts -D -E n:=name -name:=name  # what is left is the note, if any
+  # --name=X leaves its = in the value
+  local f; f=$(notes ${name/#=/} ${@:-file}) && ${=$(notes editor)} "$f"
 }
 
-# Edit today's journal; nj --entry appends a time heading first.
-function nj { local f; f=$(notes -n journal today "$@") && ${=$(notes editor)} "$f" }
+# Edit the journal notebook's journal, from anywhere; --entry appends a dated heading first.
+function nj { n -n journal journal "$@" }
 
 # Search this notebook.
 function ns { local d; d=$(notes path) && rg --hidden -i "$@" "$d" }
@@ -79,15 +79,15 @@ function _notes_shortcut {
 }
 
 function _notes_purpose {
-  _arguments '(-n --name)'{-n,--name}'[a named notebook]:notebook:_notes_names' '1:note:(todo)'
+  _arguments '(-n --name)'{-n,--name}'[a named notebook]:notebook:_notes_names' '1:note:(todo journal)'
 }
 
-function _notes_today {
-  _arguments '--entry[append a local-time heading (## HH:MM)]'
+function _notes_journal {
+  _arguments '--entry[append a dated heading (## YYYY-MM-DD HH\:MM)]'
 }
 
 if (( $+functions[compdef] )); then
-  compdef _notes_today nj
+  compdef _notes_journal nj
   compdef _notes_completion notes
   compdef _notes_purpose n
   compdef _notes_shortcut nb ne ncd

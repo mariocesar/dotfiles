@@ -113,25 +113,24 @@ def todo_file(notebook: Path) -> Path:
     return target
 
 
+def journal_file(notebook: Path, now: dt.datetime, *, entry: bool = False) -> Path:
+    """The notebook's JOURNAL.md, titled if new; entry appends a ## YYYY-MM-DD HH:MM heading."""
+    target = notebook / "JOURNAL.md"
+    if not target.exists():
+        target.write_text(f"# Journal: {notebook.name}\n", encoding="utf-8")
+    if entry:
+        with target.open("a+", encoding="utf-8") as journal:
+            journal.seek(0)
+            content = journal.read()
+            separator = (
+                ""
+                if not content or content.endswith("\n\n")
+                else ("\n" if content.endswith("\n") else "\n\n")
+            )
+            journal.write(f"{separator}## {now:%Y-%m-%d %H:%M}\n\n")
+    return target
+
+
 def note_files(notebook: Path) -> list[Path]:
     """Every Markdown file in the notebook, sorted; nested notebooks' too."""
     return sorted(notebook.rglob("*.md"))
-
-
-def today_file(notebook: Path, now: dt.datetime, *, entry: bool = False) -> Path:
-    """One file per day, YYYY/MM/YYYY-MM-DD.md; entry appends a ## HH:MM heading."""
-    target = notebook / f"{now:%Y}/{now:%m}/{now:%Y-%m-%d}.md"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not entry:
-        target.touch()
-        return target
-    with target.open("a+", encoding="utf-8") as note:
-        note.seek(0)
-        content = note.read()
-        separator = (
-            ""
-            if not content or content.endswith("\n\n")
-            else ("\n" if content.endswith("\n") else "\n\n")
-        )
-        note.write(f"{separator}## {now:%H:%M}\n\n")
-    return target

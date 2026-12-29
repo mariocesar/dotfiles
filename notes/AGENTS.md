@@ -35,12 +35,10 @@ line in `.git/info/exclude`. Paths outside `$HOME` are an error.
 - `todo` resolves or creates `TODO.md`, the notebook's open work: a list of
   entries, or an index to the notes that hold them. A new one gets a title and
   `## Quick entries`; an existing one is never reformatted.
-- `today` resolves or creates the day's file in the `journal` notebook,
-  `YYYY/MM/YYYY-MM-DD.md`, whatever the current notebook: there is one journal.
-  Repeated calls return the same file without appending content.
-- `today --entry` appends `## HH:MM` followed by a blank line using local time,
-  preserving existing text. Every call appends an entry, even within the same
-  minute. `nj --entry` does this and opens the editor.
+- `journal` resolves or creates `JOURNAL.md`, the notebook's dated entries.
+- `journal --entry` appends `## YYYY-MM-DD HH:MM` followed by a blank line using
+  local time, preserving existing text. Every call appends an entry, even within
+  the same minute.
 - `link` resolves or creates `.notes` in the checkout, a symlink to the
   notebook, so tools that only read the project (coding agents) can read the
   notes. Repeated calls change nothing; anything else named `.notes` is an
@@ -63,10 +61,7 @@ print their respective command and shell code.
   - `cli.py` — the Typer app: arguments in, one path out. Reports a `NotesError`
     as `notes: <message>` on stderr, exit 1.
   - `notebooks.py` — the service: resolves a notebook, creates its files,
-    appends entries, links it into the project. `today --entry` appends `##
-    HH:MM` and a blank line using local time, preserving existing text; plain
-    `today` only resolves/creates the daily file. `nj --entry` forwards the
-    flag.
+    appends entries, links it into the project.
   - `config.py` — reads the user's config file, creates it for `notes config`,
     and holds the viewer table.
   - `doctor.py` — `notes doctor`: one line per check of the install, `ok`,
@@ -131,7 +126,7 @@ not matter.
 install against a throwaway home, so the real `~/.notes` gets nothing:
 
 ```
-HOME=$(mktemp -d) notes today --entry
+HOME=$(mktemp -d) notes journal --entry
 ```
 
 After installing: `notes doctor`. It runs an interactive zsh, so it checks the
