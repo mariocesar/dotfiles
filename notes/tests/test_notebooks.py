@@ -267,3 +267,26 @@ def test_add_journal_without_text_leaves_one_line_to_write_on():
     assert lines == [5, 5]
     assert text.split("\n")[lines[0] - 1] == ""
     assert add_journal(None, "one")[0] == "# Journal: scratch\n\n## 2026-10-03\n\none\n"
+
+
+def add_history(before, *texts):
+    """HISTORY.md after adding each text to it on TODAY, and the lines they went to."""
+    notebook = notebooks.resolve("scratch")
+    file = notebooks.history_file(notebook)
+    if before is not None:
+        file.write_text(before)
+    lines = [notebooks.add_history(notebook, text, TODAY) for text in texts]
+    return file.read_text(), lines
+
+
+def test_add_history_puts_the_newest_day_first():
+    before = "# H\n\nIntro.\n\n## 2026-10-02\n\n- old\n"
+    after = "# H\n\nIntro.\n\n## 2026-10-03\n\n- one\n- two\n\n## 2026-10-02\n\n- old\n"
+    assert add_history(before, "one", "two") == (after, [7, 8])
+
+
+def test_add_history_without_text_leaves_one_empty_entry_and_text_fills_it():
+    text, lines = add_history(None, "", "")
+    assert text == "# History: scratch\n\n## 2026-10-03\n\n- \n"
+    assert lines == [5, 5]
+    assert add_history(None, "one") == (text.replace("- ", "- one"), [5])

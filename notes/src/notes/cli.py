@@ -25,8 +25,8 @@ EPILOG = """\
 \b
 zsh shortcuts (eval "$(notes zsh)" in .zshrc):
   n [-n NAME]        edit the notebook's notes.md
-  n todo, n journal  edit its TODO.md or its JOURNAL.md; -n NAME works too
-  n todo --add       the same, on a new entry; n journal --add, on a new line
+  n todo             edit its TODO.md; n journal and n history, the others
+  n todo --add       the same, on a new entry
   nj                 edit the journal notebook's JOURNAL.md; nj --add as above
   ns PATTERN         search the notebook
   nsa PATTERN        search the whole library
@@ -102,47 +102,42 @@ def file(ctx: typer.Context) -> None:
     print(notebooks.notes_file(notebooks.resolve(ctx.obj)))
 
 
+# what every special note's command takes
 Text = Annotated[str | None, typer.Argument(help="with --add, the entry")]
+Add = Annotated[bool, typer.Option("--add", help="add TEXT, or an empty entry to fill in")]
 Line = Annotated[bool, typer.Option("--line", help="print the entry's line, not the path")]
 
 
-@app.command()
-def todo(
-    ctx: typer.Context,
-    text: Text = None,
-    *,
-    add: Annotated[
-        bool, typer.Option("--add", help="add TEXT to Quick entries, or an empty entry to fill in")
-    ] = False,
-    line: Line = False,
-) -> None:
-    """the notebook's TODO.md, its open work"""
-    notebook = notebooks.resolve(ctx.obj)
+def need_add(text: str | None, *, add: bool, line: bool) -> None:
     if (text or line) and not add:
         raise NotesError("TEXT and --line go with --add")
+
+
+@app.command()
+def todo(ctx: typer.Context, text: Text = None, *, add: Add = False, line: Line = False) -> None:
+    """the notebook's TODO.md, its open work; --add: in its quick entries"""
+    need_add(text, add=add, line=line)
+    notebook = notebooks.resolve(ctx.obj)
     at = notebooks.add_todo(notebook, text or "") if add else None
     print(at if line else notebooks.todo_file(notebook))
 
 
 @app.command()
-def journal(
-    ctx: typer.Context,
-    text: Text = None,
-    *,
-    add: Annotated[
-        bool, typer.Option("--add", help="add TEXT under today's date, or a line to write on")
-    ] = False,
-    entry: Annotated[
-        bool, typer.Option("--entry", help="add today's date (## YYYY-MM-DD), once a day")
-    ] = False,
-    line: Line = False,
-) -> None:
-    """the notebook's JOURNAL.md, what you did and thought, by date"""
+def journal(ctx: typer.Context, text: Text = None, *, add: Add = False, line: Line = False) -> None:
+    """the notebook's JOURNAL.md, what you did and thought; --add: at the end, under today"""
+    need_add(text, add=add, line=line)
     notebook = notebooks.resolve(ctx.obj)
-    if (text and not add) or (line and not (add or entry)):
-        raise NotesError("TEXT goes with --add, and --line with --add or --entry")
-    at = notebooks.add_journal(notebook, text or "", dt.date.today()) if add or entry else None
+    at = notebooks.add_journal(notebook, text or "", dt.date.today()) if add else None
     print(at if line else notebooks.journal_file(notebook))
+
+
+@app.command()
+def history(ctx: typer.Context, text: Text = None, *, add: Add = False, line: Line = False) -> None:
+    """the notebook's HISTORY.md, what others would want to know; --add: under today, on top"""
+    need_add(text, add=add, line=line)
+    notebook = notebooks.resolve(ctx.obj)
+    at = notebooks.add_history(notebook, text or "", dt.date.today()) if add else None
+    print(at if line else notebooks.history_file(notebook))
 
 
 @app.command("list")

@@ -48,20 +48,18 @@ def test_add_prints_the_path_or_the_line(home):
     assert todo.read_text().endswith("\n- [ ] one\n- [ ] two\n")
 
 
-def test_journal_entry_is_todays_date(home):
-    notes("-n", "scratch", "journal", "--entry")
-    assert notes("-n", "scratch", "journal", "--entry", "--line") == "5\n"
-    text = (home / ".notes/named/scratch/JOURNAL.md").read_text()
-    assert re.fullmatch(r"# Journal: scratch\n\n## \d{4}-\d\d-\d\d\n\n\n", text)
+def test_history(home):
+    file = home / ".notes/named/scratch/HISTORY.md"
+    assert notes("-n", "scratch", "history") == f"{file}\n"
+    assert notes("-n", "scratch", "history", "--add", "one", "--line") == "5\n"
+    assert re.fullmatch(r"# History: scratch\n\n## \d{4}-\d\d-\d\d\n\n- one\n", file.read_text())
 
 
-@pytest.mark.parametrize(
-    "args", [["todo", "one"], ["todo", "--line"], ["journal", "--entry", "one"]]
-)
+@pytest.mark.parametrize("args", [["todo", "one"], ["journal", "--line"], ["history", "one"]])
 def test_text_and_line_need_add(home, args):
     with pytest.raises(NotesError, match="--add"):
         notes("-n", "scratch", *args)
-    assert not list((home / ".notes/named/scratch").iterdir())
+    assert not (home / ".notes").exists()
 
 
 def test_list(home):

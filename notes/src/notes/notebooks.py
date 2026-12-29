@@ -10,6 +10,7 @@ from .utils import NotesError, git, logical_cwd
 
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+DAY = re.compile(r"## \d{4}-\d\d-\d\d")
 
 
 @cache
@@ -113,28 +114,57 @@ def todo_file(notebook: Path) -> Path:
     return target
 
 
-def add_todo(notebook: Path, text: str) -> int:
-    """Put text in the next entry under Quick entries, the empty one if there is one; its line."""
-    target = todo_file(notebook)
-    text = " ".join(text.split())  # an entry is one line
-    lines = target.read_text(encoding="utf-8").rstrip("\n").split("\n")
-    if "## Quick entries" not in lines:
-        lines += ["", "## Quick entries"]
-    start = lines.index("## Quick entries") + 1
+def add_item(lines: list[str], heading: str, bullet: str, text: str) -> int:
+    """Put text in the heading's next list item, the empty one if there is one; its line."""
+    item = f"{bullet} {' '.join(text.split())}"  # an entry is one line
+    start = next(at for at, line in enumerate(lines) if line.startswith(heading)) + 1
     end = start
     while end < len(lines) and not lines[end].startswith(("# ", "## ")):
         end += 1
-    empty = [at for at in range(start, end) if lines[at].strip() == "- [ ]"]
+    empty = [at for at in range(start, end) if lines[at].strip() == bullet]
     if empty:
-        at = empty[0]
-        lines[at] = f"- [ ] {text}"
-    else:
-        at = max((at + 1 for at in range(start, end) if lines[at].strip()), default=start)
-        gap = [""] if at == start else []  # between the heading and its first entry
-        lines[at:at] = [*gap, f"- [ ] {text}"]
-        at += len(gap)
-    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        lines[empty[0]] = item
+        return empty[0] + 1
+    at = max((at + 1 for at in range(start, end) if lines[at].strip()), default=start)
+    if at == start:  # the first one goes after a blank line
+        lines.insert(at, "")
+        at += 1
+    lines.insert(at, item)
     return at + 1
+
+
+def add_todo(notebook: Path, text: str) -> int:
+    """Add text, or an empty item to fill in, to the quick entries; its line."""
+    target = todo_file(notebook)
+    lines = target.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    if not any(line.startswith("## Quick entries") for line in lines):
+        lines += ["", "## Quick entries"]
+    at = add_item(lines, "## Quick entries", "- [ ]", text)
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return at
+
+
+def history_file(notebook: Path) -> Path:
+    """The notebook's HISTORY.md, created with its title if missing."""
+    target = notebook / "HISTORY.md"
+    if not target.exists():
+        target.write_text(f"# History: {notebook.name}\n", encoding="utf-8")
+    return target
+
+
+def add_history(notebook: Path, text: str, today: dt.date) -> int:
+    """Add text, or an empty item to fill in, under today's heading, the newest first; its line."""
+    target = history_file(notebook)
+    lines = target.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    if not any(line.startswith(f"## {today}") for line in lines):
+        days = [at for at, line in enumerate(lines) if DAY.match(line)]
+        if days:
+            lines[days[0] : days[0]] = [f"## {today}", ""]
+        else:
+            lines += ["", f"## {today}"]
+    at = add_item(lines, f"## {today}", "-", text)
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return at
 
 
 def journal_file(notebook: Path) -> Path:

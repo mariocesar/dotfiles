@@ -2,7 +2,7 @@
 #   The filesystem is the database; notebooks are folders, notes are Markdown files.
 #   home/<path> preserves logical home-relative identity; named/<name> is explicit.
 #   Git discovers the container, never its identity.
-#   `file` is the loose page; `todo` is open work; `journal` is dated entries.
+#   `file` is the loose page; `todo`, `journal` and `history` are the special notes.
 #   `--add` puts an entry in its place and never changes what is written; --line says where.
 #   Python resolves paths, creates files, and appends entries; never launches an editor.
 #   Shell helpers compose paths with tools for editing, browsing, searching, and selection.
@@ -23,10 +23,11 @@ function n {
   local -a name
   zparseopts -D -E n:=name -name:=name  # what is left is the note, if any
   name=(${name/#=/})  # --name=X leaves its = in the value
-  local f at
-  # an option adds an entry: open on its line
+  local f at; local -a editor=(${=$(notes editor)})
+  # an option adds an entry: open on its line, ready to write when it is empty
   (( $# > 1 )) && { at=+$(notes $name "$@" --line) || return }
-  f=$(notes $name ${1:-file}) && ${=$(notes editor)} $at "$f"
+  [[ ${@[-1]} == --add && $editor[1] == *nvim* ]] && editor+=('+startinsert!')
+  f=$(notes $name ${1:-file}) && $editor $at "$f"
 }
 
 # Edit the journal notebook's journal, from anywhere; --add opens it on a new line under today.
@@ -83,7 +84,7 @@ function _notes_shortcut {
 
 function _notes_purpose {
   _arguments '(-n --name)'{-n,--name}'[a named notebook]:notebook:_notes_names' \
-    '1:note:(todo journal)' '--add[on a new entry, or with this text]' '2:text:'
+    '1:note:(todo journal history)' '--add[on a new entry, or with this text]' '2:text:'
 }
 
 function _notes_journal {

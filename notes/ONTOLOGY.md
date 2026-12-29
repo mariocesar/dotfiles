@@ -26,12 +26,17 @@ one gets in the way, change it here instead of working around it.
   to it, in the place and format that note uses, and never change what is
   already written.
   - *Todo*, `TODO.md`: open work, or an index to the notes that hold it.
-  - *Journal*, `JOURNAL.md`: what the owner did and thought, by date.
+  - *Journal*, `JOURNAL.md`: what the owner did and thought, by date. It is the
+    owner's own: agents read it only when it is named.
+  - *History*, `HISTORY.md`: what someone who wasn't there would want to know,
+    the newest day first: a milestone, a decision, a deploy, something learned.
+    Mostly written by agents, one or two lines each; what needs more is a note
+    of its own, linked.
 - **Loose page**: `notes.md`, for what has no place yet. It has no stated
   purpose, so it is not a special note.
 - **Entry**: what is added to a special note: a `- [ ]` line in a todo, text
-  under the day's `## YYYY-MM-DD` heading in a journal. An empty one is the next
-  to fill in.
+  under the day's `## YYYY-MM-DD` heading in a journal, a `-` line under it in a
+  history. An empty one is the next to fill in.
 - **Link**: `.notes` in a checkout, pointing to its container's notebook, for
   tools that read only the project.
 - **Shortcut**: a shell function that hands a path from notes to another tool.

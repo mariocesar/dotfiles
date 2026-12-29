@@ -21,10 +21,11 @@ where a note goes is not a decision to make each time.
 
 ## Why special notes
 
-The same needs come back in every notebook: open work, what was done and
-thought. Special notes exist because the patterns and operations for them are
-already known, so they can be reused. The owner and the agents act on a note and
-manage it by its purpose, more efficiently, and the note is more useful for it.
+The same needs come back in every notebook: open work, what the owner did and
+thought, what others would want to know. Special notes exist because the
+patterns and operations for them are already known, so they can be reused. The
+owner and the agents act on a note and manage it by its purpose, more
+efficiently, and the note is more useful for it.
 
 ## What lasts
 

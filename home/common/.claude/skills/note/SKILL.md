@@ -26,7 +26,14 @@ an editor or fzf: they are the user's, not yours.
 A notebook may have a front page, a `README.md` or a `notes.md` that introduces
 it or links its notes. Read it before writing there, and follow its layout, its
 language and its list of notes. A `notes.md` of loose jottings is not one: it is
-the user's own, like the journal, so write in it only when they name it.
+the user's own, so write in it only when they name it.
+
+A `JOURNAL.md`, and the whole `journal` notebook, is private even from you: read
+it only when they name it, and leave it out when you search the library:
+
+```
+rg --hidden -g '!JOURNAL.md' -g '!journal/' TERM ~/.notes
+```
 
 ## How much
 
@@ -37,7 +44,9 @@ Do the size asked for, not the next one up.
   true, already done or explained somewhere: that is for whoever picks it up. It
   goes in with `notes todo --add "…"`, unless the notebook already keeps its
   todos elsewhere (`BACKLOG.md`, a todo heading in another note): then there, in
-  that file's format.
+  that file's format. Something learned or reached that others would want to
+  know goes in with `notes history --add "…"`, in one or two lines; `-n global`
+  when it belongs to no project.
 - **Note**: a plan, a finding, a decision, a handoff. The sections below.
 - **Question**: "what does my notebook X say about this". Only read. Quote the
   lines and name their file, and keep what the notes say apart from what you

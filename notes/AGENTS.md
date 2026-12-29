@@ -40,11 +40,12 @@ line in `.git/info/exclude`. Paths outside `$HOME` are an error.
 - `journal` resolves or creates `JOURNAL.md`, the notebook's dated entries.
 - `journal --add TEXT` adds TEXT at the end, under a `## YYYY-MM-DD` heading for
   the local date, which is added once a day.
+- `history` resolves or creates `HISTORY.md`. `history --add TEXT` adds `- TEXT`
+  under the local date's heading, added above the older days.
 - `--add` without TEXT leaves an empty entry to fill in, one at most: the next
-  `--add` uses it. `journal --entry` is the same thing by the name of what it
-  adds.
+  `--add` uses it.
 - `--line` prints the entry's line instead of the path. `n` uses it to open the
-  editor there, with `+LINE`.
+  editor there, with `+LINE`, and nvim in insert mode when the entry is empty.
 - `link` resolves or creates `.notes` in the checkout, a symlink to the
   notebook, so tools that only read the project (coding agents) can read the
   notes. Repeated calls change nothing; anything else named `.notes` is an
