@@ -113,22 +113,47 @@ def todo_file(notebook: Path) -> Path:
     return target
 
 
-def journal_file(notebook: Path, now: dt.datetime, *, entry: bool = False) -> Path:
-    """The notebook's JOURNAL.md, titled if new; entry appends a ## YYYY-MM-DD HH:MM heading."""
+def add_todo(notebook: Path, text: str) -> int:
+    """Put text in the next entry under Quick entries, the empty one if there is one; its line."""
+    target = todo_file(notebook)
+    text = " ".join(text.split())  # an entry is one line
+    lines = target.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    if "## Quick entries" not in lines:
+        lines += ["", "## Quick entries"]
+    start = lines.index("## Quick entries") + 1
+    end = start
+    while end < len(lines) and not lines[end].startswith(("# ", "## ")):
+        end += 1
+    empty = [at for at in range(start, end) if lines[at].strip() == "- [ ]"]
+    if empty:
+        at = empty[0]
+        lines[at] = f"- [ ] {text}"
+    else:
+        at = max((at + 1 for at in range(start, end) if lines[at].strip()), default=start)
+        gap = [""] if at == start else []  # between the heading and its first entry
+        lines[at:at] = [*gap, f"- [ ] {text}"]
+        at += len(gap)
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return at + 1
+
+
+def journal_file(notebook: Path) -> Path:
+    """The notebook's JOURNAL.md, created with its title if missing."""
     target = notebook / "JOURNAL.md"
     if not target.exists():
         target.write_text(f"# Journal: {notebook.name}\n", encoding="utf-8")
-    if entry:
-        with target.open("a+", encoding="utf-8") as journal:
-            journal.seek(0)
-            content = journal.read()
-            separator = (
-                ""
-                if not content or content.endswith("\n\n")
-                else ("\n" if content.endswith("\n") else "\n\n")
-            )
-            journal.write(f"{separator}## {now:%Y-%m-%d %H:%M}\n\n")
     return target
+
+
+def add_journal(notebook: Path, text: str, today: dt.date) -> int:
+    """Put text, or a line to write on, at the end under today's heading; its line."""
+    target = journal_file(notebook)
+    content = target.read_text(encoding="utf-8").rstrip("\n")
+    if f"\n## {today}" not in f"\n{content}":
+        content += f"\n\n## {today}"
+    content = f"{content}\n\n{text}\n".lstrip("\n")
+    target.write_text(content, encoding="utf-8")
+    return content.count("\n")
 
 
 def note_files(notebook: Path) -> list[Path]:

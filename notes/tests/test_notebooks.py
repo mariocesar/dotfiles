@@ -7,7 +7,7 @@ from notes import notebooks
 from notes.utils import NotesError
 
 
-NOW = dt.datetime(2026, 10, 3, 14, 35)
+TODAY = dt.date(2026, 10, 3)
 
 
 def git_init(path):
@@ -191,33 +191,79 @@ def test_note_files_are_the_markdown_files_sorted():
     assert notebooks.note_files(notebook) == [todo, notes, notebook / "plans/one.md"]
 
 
+def add_todos(before, *texts):
+    """TODO.md after adding each text to it, and the lines they went to."""
+    notebook = notebooks.resolve("scratch")
+    file = notebooks.todo_file(notebook)
+    if before is not None:
+        file.write_text(before)
+    lines = [notebooks.add_todo(notebook, text) for text in texts]
+    return file.read_text(), lines
+
+
+def test_add_todo_to_a_new_file():
+    text, lines = add_todos(None, "one", "two")
+    assert text == "# TODO: scratch\n\n## Quick entries\n\n- [ ] one\n- [ ] two\n"
+    assert lines == [5, 6]
+
+
+def test_add_todo_goes_after_the_last_quick_entry():
+    before = "# T\n\n## Quick entries\n\n- [ ] one\n  more\n\n## Later\n\n- [ ] far\n"
+    after = "# T\n\n## Quick entries\n\n- [ ] one\n  more\n- [ ] two\n\n## Later\n\n- [ ] far\n"
+    assert add_todos(before, "two") == (after, [7])
+
+
+def test_add_todo_without_quick_entries_adds_them_at_the_end():
+    assert add_todos("# Ideas\n- loose", "one") == (
+        "# Ideas\n- loose\n\n## Quick entries\n\n- [ ] one\n",
+        [6],
+    )
+
+
+def test_add_todo_without_text_leaves_one_empty_entry_and_text_fills_it():
+    text, lines = add_todos(None, "", "")
+    assert text == "# TODO: scratch\n\n## Quick entries\n\n- [ ] \n"
+    assert lines == [5, 5]
+    assert add_todos(None, "one") == (text.replace("- [ ] ", "- [ ] one"), [5])
+
+
+def test_add_todo_is_one_line():
+    assert add_todos(None, "one\n## two")[0].endswith("\n- [ ] one ## two\n")
+
+
 def test_journal_file_is_one_per_notebook():
     notebook = notebooks.resolve("scratch")
-    file = notebooks.journal_file(notebook, NOW)
+    file = notebooks.journal_file(notebook)
     assert file == notebook / "JOURNAL.md"
     assert file.read_text() == "# Journal: scratch\n"
     file.write_text("kept\n")
-    assert notebooks.journal_file(notebook, NOW + dt.timedelta(days=1)).read_text() == "kept\n"
+    assert notebooks.journal_file(notebook).read_text() == "kept\n"
 
 
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
-        ("", "## 2026-10-03 14:35\n\n"),
-        ("text", "text\n\n## 2026-10-03 14:35\n\n"),
-        ("text\n", "text\n\n## 2026-10-03 14:35\n\n"),
-        ("text\n\n", "text\n\n## 2026-10-03 14:35\n\n"),
-    ],
-)
-def test_journal_entry_appends_a_heading_after_a_blank_line(before, after):
+def add_journal(before, *texts):
+    """JOURNAL.md after adding each text to it on TODAY, and the lines they went to."""
     notebook = notebooks.resolve("scratch")
-    notebooks.journal_file(notebook, NOW).write_text(before)
-    file = notebooks.journal_file(notebook, NOW, entry=True)
-    assert file.read_text() == after
+    file = notebooks.journal_file(notebook)
+    if before is not None:
+        file.write_text(before)
+    lines = [notebooks.add_journal(notebook, text, TODAY) for text in texts]
+    return file.read_text(), lines
 
 
-def test_journal_entry_appends_on_every_call():
-    notebook = notebooks.resolve("scratch")
-    notebooks.journal_file(notebook, NOW, entry=True)
-    file = notebooks.journal_file(notebook, NOW, entry=True)
-    assert file.read_text() == "# Journal: scratch\n\n" + "## 2026-10-03 14:35\n\n" * 2
+def test_add_journal_adds_the_date_once_a_day():
+    text, lines = add_journal(None, "one", "two")
+    assert text == "# Journal: scratch\n\n## 2026-10-03\n\none\n\ntwo\n"
+    assert lines == [5, 7]
+
+
+@pytest.mark.parametrize("before", ["## 2026-10-02\n\nold", "## 2026-10-02\n\nold\n\n\n"])
+def test_add_journal_goes_after_other_days(before):
+    assert add_journal(before, "new") == ("## 2026-10-02\n\nold\n\n## 2026-10-03\n\nnew\n", [7])
+
+
+def test_add_journal_without_text_leaves_one_line_to_write_on():
+    text, lines = add_journal(None, "", "")
+    assert text == "# Journal: scratch\n\n## 2026-10-03\n\n\n"
+    assert lines == [5, 5]
+    assert text.split("\n")[lines[0] - 1] == ""
+    assert add_journal(None, "one")[0] == "# Journal: scratch\n\n## 2026-10-03\n\none\n"

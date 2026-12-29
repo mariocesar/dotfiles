@@ -35,10 +35,16 @@ line in `.git/info/exclude`. Paths outside `$HOME` are an error.
 - `todo` resolves or creates `TODO.md`, the notebook's open work: a list of
   entries, or an index to the notes that hold them. A new one gets a title and
   `## Quick entries`; an existing one is never reformatted.
+- `todo --add TEXT` adds `- [ ] TEXT` after the last of the quick entries, and
+  adds that heading at the end of a file without it.
 - `journal` resolves or creates `JOURNAL.md`, the notebook's dated entries.
-- `journal --entry` appends `## YYYY-MM-DD HH:MM` followed by a blank line using
-  local time, preserving existing text. Every call appends an entry, even within
-  the same minute.
+- `journal --add TEXT` adds TEXT at the end, under a `## YYYY-MM-DD` heading for
+  the local date, which is added once a day.
+- `--add` without TEXT leaves an empty entry to fill in, one at most: the next
+  `--add` uses it. `journal --entry` is the same thing by the name of what it
+  adds.
+- `--line` prints the entry's line instead of the path. `n` uses it to open the
+  editor there, with `+LINE`.
 - `link` resolves or creates `.notes` in the checkout, a symlink to the
   notebook, so tools that only read the project (coding agents) can read the
   notes. Repeated calls change nothing; anything else named `.notes` is an
@@ -126,7 +132,7 @@ not matter.
 install against a throwaway home, so the real `~/.notes` gets nothing:
 
 ```
-HOME=$(mktemp -d) notes journal --entry
+HOME=$(mktemp -d) notes journal --add test
 ```
 
 After installing: `notes doctor`. It runs an interactive zsh, so it checks the

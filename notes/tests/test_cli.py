@@ -1,10 +1,10 @@
 import re
-from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from notes import cli
+from notes.utils import NotesError
 
 
 def notes(*args):
@@ -41,9 +41,27 @@ def test_journal(home, cd):
     assert notes("-n", "journal", "journal") == f"{home}/.notes/named/journal/JOURNAL.md\n"
 
 
-def test_journal_entry():
-    file = Path(notes("-n", "journal", "journal", "--entry").strip())
-    assert re.search(r"\n\n## \d{4}-\d\d-\d\d \d\d:\d\d\n\n$", file.read_text())
+def test_add_prints_the_path_or_the_line(home):
+    todo = home / ".notes/named/scratch/TODO.md"
+    assert notes("-n", "scratch", "todo", "--add", "one") == f"{todo}\n"
+    assert notes("-n", "scratch", "todo", "--add", "two", "--line") == "6\n"
+    assert todo.read_text().endswith("\n- [ ] one\n- [ ] two\n")
+
+
+def test_journal_entry_is_todays_date(home):
+    notes("-n", "scratch", "journal", "--entry")
+    assert notes("-n", "scratch", "journal", "--entry", "--line") == "5\n"
+    text = (home / ".notes/named/scratch/JOURNAL.md").read_text()
+    assert re.fullmatch(r"# Journal: scratch\n\n## \d{4}-\d\d-\d\d\n\n\n", text)
+
+
+@pytest.mark.parametrize(
+    "args", [["todo", "one"], ["todo", "--line"], ["journal", "--entry", "one"]]
+)
+def test_text_and_line_need_add(home, args):
+    with pytest.raises(NotesError, match="--add"):
+        notes("-n", "scratch", *args)
+    assert not list((home / ".notes/named/scratch").iterdir())
 
 
 def test_list(home):

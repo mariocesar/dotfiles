@@ -21,13 +21,17 @@ one gets in the way, change it here instead of working around it.
   unless it is a special one.
 - **Special note**: one that any notebook can have, one of each, at its root.
   Its name is a noun in capitals that says what is in it and what it is for.
-  Anything temporary, or that a notebook has several of, is an ordinary note.
+  Anything temporary, or that a notebook has several of, is an ordinary note. It
+  has a command with its name, which prints its path. The command's options add
+  to it, in the place and format that note uses, and never change what is
+  already written.
   - *Todo*, `TODO.md`: open work, or an index to the notes that hold it.
   - *Journal*, `JOURNAL.md`: what the owner did and thought, by date.
 - **Loose page**: `notes.md`, for what has no place yet. It has no stated
   purpose, so it is not a special note.
-- **Entry**: a `## YYYY-MM-DD HH:MM` heading in a journal and what is written
-  under it.
+- **Entry**: what is added to a special note: a `- [ ]` line in a todo, text
+  under the day's `## YYYY-MM-DD` heading in a journal. An empty one is the next
+  to fill in.
 - **Link**: `.notes` in a checkout, pointing to its container's notebook, for
   tools that read only the project.
 - **Shortcut**: a shell function that hands a path from notes to another tool.

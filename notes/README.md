@@ -21,20 +21,16 @@ like coding agents, can read the notes. In a git repository it adds `/.notes` to
 `.git/info/exclude`, so the link is never committed.
 
 `TODO.md` and `JOURNAL.md` are special notes: every notebook can have one of
-each, so there is no file name to remember. `--entry` appends a heading with the
-local date and time to the journal, followed by a blank line:
+each, so there is no file name to remember. `--add` puts an entry in its place,
+and never changes what is already written:
 
 ```sh
-notes journal --entry
-n journal --entry  # append the heading and open the journal
-nj --entry         # the same for the journal notebook, from anywhere
+notes todo --add "call the ISP"  # - [ ] call the ISP, under ## Quick entries
+notes journal --add "an idea"    # under today's date, at the end
+n todo --add                     # open the editor on a new entry
+n journal --add                  # or on a new line under today's date
+nj --add                         # the same for the journal notebook, from anywhere
 ```
-
-```markdown
-## 2026-12-29 14:35
-```
-
-Each `--entry` call appends another heading. Existing text is preserved.
 
 `notes --help` lists the zsh shortcuts in `notes.zsh`. They open the editor from
 `~/.config/notes/config.toml`, else `$EDITOR`, else `vi`; `notesrc` edits that

@@ -19,6 +19,13 @@ where a note goes is not a decision to make each time.
    project", without remembering its file name or its layout.
 4. With notes uninstalled, every note can still be read, edited and searched.
 
+## Why special notes
+
+The same needs come back in every notebook: open work, what was done and
+thought. Special notes exist because the patterns and operations for them are
+already known, so they can be reused. The owner and the agents act on a note and
+manage it by its purpose, more efficiently, and the note is more useful for it.
+
 ## What lasts
 
 The files, where they are, and the command's interface. The Python is
@@ -29,10 +36,11 @@ using it, not from one imagined.
 
 ## Scope
 
-notes answers where: it prints a path, and creates the file or the heading it
-points to. Editing, viewing, picking and searching belong to the tools that
-already do them, joined by a few shell shortcuts. Carrying the library to
-another machine belongs to the tool that syncs it.
+notes answers where: it prints a path, and creates the file it points to. It
+writes in a special note only to add an entry. Editing, viewing, picking and
+searching belong to the tools that already do them, joined by a few shell
+shortcuts. Carrying the library to another machine belongs to the tool that
+syncs it.
 
 ## Open
 

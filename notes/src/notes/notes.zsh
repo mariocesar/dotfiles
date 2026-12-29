@@ -3,7 +3,7 @@
 #   home/<path> preserves logical home-relative identity; named/<name> is explicit.
 #   Git discovers the container, never its identity.
 #   `file` is the loose page; `todo` is open work; `journal` is dated entries.
-#   `journal --entry` appends a heading with the local date and time.
+#   `--add` puts an entry in its place and never changes what is written; --line says where.
 #   Python resolves paths, creates files, and appends entries; never launches an editor.
 #   Shell helpers compose paths with tools for editing, browsing, searching, and selection.
 #   Mirrored dot-dirs (home/.ssh) are hidden: rg --hidden, fd -H, glow -a.
@@ -18,15 +18,18 @@
 # Args pass through to `notes`, so `n -n global` edits the global notebook;
 # except where the wrapped tool owns them: ns and nsa (rg pattern).
 
-# Edit this notebook's notes.md, or the note named after it: n todo, n journal --entry.
+# Edit this notebook's notes.md, or the note named after it: n todo, n journal --add.
 function n {
   local -a name
   zparseopts -D -E n:=name -name:=name  # what is left is the note, if any
-  # --name=X leaves its = in the value
-  local f; f=$(notes ${name/#=/} ${@:-file}) && ${=$(notes editor)} "$f"
+  name=(${name/#=/})  # --name=X leaves its = in the value
+  local f at
+  # an option adds an entry: open on its line
+  (( $# > 1 )) && { at=+$(notes $name "$@" --line) || return }
+  f=$(notes $name ${1:-file}) && ${=$(notes editor)} $at "$f"
 }
 
-# Edit the journal notebook's journal, from anywhere; --entry appends a dated heading first.
+# Edit the journal notebook's journal, from anywhere; --add opens it on a new line under today.
 function nj { n -n journal journal "$@" }
 
 # Search this notebook.
@@ -68,7 +71,7 @@ function _notes_completion {
   eval $(env _TYPER_COMPLETE_ARGS="${words[1,$CURRENT]}" _NOTES_COMPLETE=complete_zsh notes)
 }
 
-# Completion for the shortcuts: named notebooks for -n, --entry for nj.
+# Completion for the shortcuts: named notebooks for -n, --add for nj.
 function _notes_names {
   local -a names=(~/.notes/named/*(N/:t))
   _describe notebook names
@@ -79,11 +82,12 @@ function _notes_shortcut {
 }
 
 function _notes_purpose {
-  _arguments '(-n --name)'{-n,--name}'[a named notebook]:notebook:_notes_names' '1:note:(todo journal)'
+  _arguments '(-n --name)'{-n,--name}'[a named notebook]:notebook:_notes_names' \
+    '1:note:(todo journal)' '--add[on a new entry, or with this text]' '2:text:'
 }
 
 function _notes_journal {
-  _arguments '--entry[append a dated heading (## YYYY-MM-DD HH\:MM)]'
+  _arguments '--add[on a new line under today, or with this text]' '1:text:'
 }
 
 if (( $+functions[compdef] )); then

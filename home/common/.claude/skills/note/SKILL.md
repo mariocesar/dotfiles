@@ -35,9 +35,9 @@ Do the size asked for, not the next one up.
 - **Entry**: "add a todo", "make a note entry", "note to remember X". Find the
   file, add one line in the user's words, done. Don't look into whether it is
   true, already done or explained somewhere: that is for whoever picks it up. It
-  goes where the notebook already keeps its todos (`TODO.md`, `todo.md`,
-  `BACKLOG.md`, a todo heading), in that file's format; else in the file
-  `notes todo` prints, under `## Quick entries`.
+  goes in with `notes todo --add "…"`, unless the notebook already keeps its
+  todos elsewhere (`BACKLOG.md`, a todo heading in another note): then there, in
+  that file's format.
 - **Note**: a plan, a finding, a decision, a handoff. The sections below.
 - **Question**: "what does my notebook X say about this". Only read. Quote the
   lines and name their file, and keep what the notes say apart from what you
