@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from . import config, notebooks
+from . import config, doctor, notebooks
 from .utils import NotesError
 
 
@@ -150,6 +150,13 @@ def preview() -> None:
 def zsh() -> None:
     """shortcuts and completion, for eval "$(notes zsh)" in .zshrc"""
     print(Path(__file__).with_name("notes.zsh").read_text(), end="")
+
+
+@app.command("doctor")
+def run_doctor() -> None:
+    """check that notes is installed correctly; exits 1 if a check is FAIL"""
+    if not doctor.report():
+        raise typer.Exit(1)
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -76,8 +76,9 @@ print their respective command and shell code.
     flag.
   - `config.py` — reads the user's config file, creates it for `notes config`,
     and holds the viewer table.
-  - `utils.py` — `NotesError`, `logical_cwd` and `git`, the one place that runs
-    a subprocess; shared by the others.
+  - `doctor.py` — `notes doctor`: one line per check of the install, `ok`,
+    `warn` or `FAIL`. It asks an interactive zsh whether it loads the shortcuts.
+  - `utils.py` — `NotesError`, `logical_cwd` and `git`, shared by the others.
   - `notes.zsh` — the shortcuts (`n`, `nj`, `ns`, `nsa`, `nb`, `ne`, `ncd`,
     `notesrc`) and completion: Typer's for `notes`, which the app answers, and
     its own for the shortcuts. Its header holds the principles: read it before
@@ -139,3 +140,6 @@ install against a throwaway home, so the real `~/.notes` gets nothing:
 ```
 HOME=$(mktemp -d) notes today --entry
 ```
+
+After installing: `notes doctor`. It runs an interactive zsh, so it checks the
+real `.zshrc`.
