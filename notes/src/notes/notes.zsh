@@ -20,15 +20,17 @@
 
 # Edit this notebook's notes.md, or the note named after it: n todo, n journal --add.
 function n {
-  local -a name
-  zparseopts -D -E n:=name -name:=name  # what is left is the note, if any
+  local -a name insert
+  zparseopts -D n:=name -name:=name
+  local note=${1:-file} f at; shift -- $(( $# > 0 ))
+  zparseopts -D -K n:=name -name:=name  # n todo -n NAME too, but nothing inside an entry's text
   name=(${name/#=/})  # --name=X leaves its = in the value
-  local f at; local -a editor=(${=$(notes editor)}) insert
+  local -a editor=(${=$(notes editor)})
   # an option adds an entry: open on its line, ready to write when it is empty
-  (( $# > 1 )) && { at=+$(notes $name "$@" --line) || return }
+  (( $# )) && { at=+$(notes $name $note --line "$@") || return }
   # after the line, or nvim inserts at its start
   [[ ${@[-1]} == --add && $editor[1] == *nvim* ]] && insert=('+startinsert!')
-  f=$(notes $name ${1:-file}) && $editor $at $insert "$f"
+  f=$(notes $name $note) && $editor $at $insert "$f"
 }
 
 # Edit the journal notebook's journal, from anywhere; --add opens it on a new line under today.

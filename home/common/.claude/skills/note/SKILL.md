@@ -29,9 +29,11 @@ language and its list of notes. A `notes.md` of loose jottings is not one: it is
 the user's own, so write in it only when they name it.
 
 A `JOURNAL.md`, and the whole `journal` notebook, is private even from you: read
-it only when they name it, and leave it out when you search the library:
+it only when they name it, and leave it out of every search, whatever form
+`notes --help` shows:
 
 ```
+rg --hidden -g '!JOURNAL.md' TERM "$(notes path)"
 rg --hidden -g '!JOURNAL.md' -g '!journal/' TERM ~/.notes
 ```
 

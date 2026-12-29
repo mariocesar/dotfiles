@@ -220,11 +220,11 @@ def test_add_todo_without_quick_entries_adds_them_at_the_end():
     )
 
 
-def test_add_todo_without_text_leaves_one_empty_entry_and_text_fills_it():
+def test_add_todo_without_text_leaves_one_empty_entry_that_text_does_not_take():
     text, lines = add_todos(None, "", "")
     assert text == "# TODO: scratch\n\n## Quick entries\n\n- [ ] \n"
     assert lines == [5, 5]
-    assert add_todos(None, "one") == (text.replace("- [ ] ", "- [ ] one"), [5])
+    assert add_todos(None, "one") == (f"{text}- [ ] one\n", [6])
 
 
 def test_add_todo_is_one_line():
@@ -285,8 +285,40 @@ def test_add_history_puts_the_newest_day_first():
     assert add_history(before, "one", "two") == (after, [7, 8])
 
 
-def test_add_history_without_text_leaves_one_empty_entry_and_text_fills_it():
+def test_add_history_without_text_leaves_one_empty_entry_that_text_does_not_take():
     text, lines = add_history(None, "", "")
     assert text == "# History: scratch\n\n## 2026-10-03\n\n- \n"
     assert lines == [5, 5]
-    assert add_history(None, "one") == (text.replace("- ", "- one"), [5])
+    assert add_history(None, "one") == (f"{text}- one\n", [6])
+
+
+def test_add_todo_keeps_an_indented_empty_item():
+    before = "## Quick entries\n\n- [ ] a\n  - [ ]\n- [ ] b\n"
+    assert add_todos(before, "") == (f"{before}- [ ] \n", [6])
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~", "````"])
+def test_add_goes_after_a_code_block_with_comments(fence):
+    block = f"{fence}sh\nls\n# comment\n## 2026-10-03\n{fence}\n"
+    before = f"## Quick entries\n\n- [ ] a\n{block}\n## Later\n"
+    assert add_todos(before, "b")[0] == before.replace("\n\n## Later", "\n- [ ] b\n\n## Later")
+    text, _ = add_journal(f"## 2026-10-02\n\n{block}", "new")
+    assert text == f"## 2026-10-02\n\n{block}\n## 2026-10-03\n\nnew\n"
+
+
+def test_add_journal_goes_under_today_when_a_later_day_is_there():
+    before = "## 2026-10-03\n\none\n\n## A topic\n\nmore\n\n## 2026-10-04\n\nplan\n"
+    after = before.replace("more\n", "more\n\nnew\n")
+    assert add_journal(before, "new") == (after, [9])
+
+
+def test_add_journal_keeps_blank_lines_at_the_start():
+    assert add_journal("\n\nold\n", "new")[0] == "\n\nold\n\n## 2026-10-03\n\nnew\n"
+
+
+def test_a_special_note_never_takes_an_ordinary_one():
+    notebook = notebooks.resolve("scratch")
+    (notebook / "history.md").write_text("mine\n")
+    with pytest.raises(NotesError, match=r"history\.md is in the way of HISTORY\.md"):
+        notebooks.add_history(notebook, "new", TODAY)
+    assert (notebook / "history.md").read_text() == "mine\n"

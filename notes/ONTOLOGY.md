@@ -36,7 +36,7 @@ one gets in the way, change it here instead of working around it.
   purpose, so it is not a special note.
 - **Entry**: what is added to a special note: a `- [ ]` line in a todo, text
   under the day's `## YYYY-MM-DD` heading in a journal, a `-` line under it in a
-  history. An empty one is the next to fill in.
+  history. An empty one waits for the owner to fill it in.
 - **Link**: `.notes` in a checkout, pointing to its container's notebook, for
   tools that read only the project.
 - **Shortcut**: a shell function that hands a path from notes to another tool.

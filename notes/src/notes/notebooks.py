@@ -1,7 +1,10 @@
 """Notebooks: resolve one from context, create its files, append entries."""
 
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
 import datetime as dt
+import fcntl
 from functools import cache
 import os
 from pathlib import Path
@@ -106,30 +109,80 @@ def notes_file(notebook: Path) -> Path:
     return target
 
 
-def todo_file(notebook: Path) -> Path:
-    """The notebook's TODO.md, created with its first heading if missing."""
-    target = notebook / "TODO.md"
-    if not target.exists():
-        target.write_text(f"# TODO: {notebook.name}\n\n## Quick entries\n", encoding="utf-8")
+@contextmanager
+def alone(notebook: Path) -> Generator[None]:
+    """Hold the notebook, since two adds at once would lose one."""
+    handle = os.open(notebook, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
+
+
+def special_note(notebook: Path, name: str, start: str) -> Path:
+    """One of the special notes, created with its starting text if missing."""
+    target = notebook / name
+    same = [path.name for path in notebook.iterdir() if path.name.lower() == name.lower()]
+    if not same:
+        target.write_text(start, encoding="utf-8")
+    elif name not in same:  # the same file on macOS, another one on Linux
+        raise NotesError(f"{notebook / same[0]} is in the way of {name}: rename it")
     return target
 
 
-def add_item(lines: list[str], heading: str, bullet: str, text: str) -> int:
-    """Put text in the heading's next list item, the empty one if there is one; its line."""
-    item = f"{bullet} {' '.join(text.split())}"  # an entry is one line
-    start = next(at for at, line in enumerate(lines) if line.startswith(heading)) + 1
-    end = start
-    while end < len(lines) and not lines[end].startswith(("# ", "## ")):
-        end += 1
-    empty = [at for at in range(start, end) if lines[at].strip() == bullet]
-    if empty:
-        lines[empty[0]] = item
-        return empty[0] + 1
-    at = max((at + 1 for at in range(start, end) if lines[at].strip()), default=start)
-    if at == start:  # the first one goes after a blank line
+def todo_file(notebook: Path) -> Path:
+    return special_note(notebook, "TODO.md", f"# TODO: {notebook.name}\n\n## Quick entries\n")
+
+
+def journal_file(notebook: Path) -> Path:
+    return special_note(notebook, "JOURNAL.md", f"# Journal: {notebook.name}\n")
+
+
+def history_file(notebook: Path) -> Path:
+    return special_note(notebook, "HISTORY.md", f"# History: {notebook.name}\n")
+
+
+def headings(lines: list[str]) -> list[int]:
+    """Where the # and ## headings are, not counting comments in code blocks."""
+    found, fence = [], ""
+    for at, line in enumerate(lines):
+        mark = re.match(r"\s*(`{3,}|~{3,})", line)
+        if mark and not fence:
+            fence = mark[1]
+        elif mark and mark[1].startswith(fence):
+            fence = ""
+        elif not fence and line.startswith(("# ", "## ")):
+            found.append(at)
+    return found
+
+
+def find_heading(lines: list[str], text: str) -> int | None:
+    """Where the last heading that starts with text is."""
+    return max((at for at in headings(lines) if lines[at].startswith(text)), default=None)
+
+
+def append(lines: list[str], text: str) -> int:
+    """Put text at the end after one blank line; where it is."""
+    while lines and not lines[-1].strip():
+        lines.pop()
+    lines += ["", text] if lines else [text]
+    return len(lines) - 1
+
+
+def add_item(lines: list[str], heading: int, bullet: str, text: str) -> int:
+    """Put text after the heading's last item, or without text, one empty item; its line."""
+    end = next((at for at in headings(lines) if at > heading), len(lines))
+    section = range(heading + 1, end)
+    if not text:
+        for at in section:
+            if lines[at].rstrip() == bullet:
+                return at + 1
+    at = max((at + 1 for at in section if lines[at].strip()), default=heading + 1)
+    if at == heading + 1:  # the first one goes after a blank line
         lines.insert(at, "")
         at += 1
-    lines.insert(at, item)
+    lines.insert(at, f"{bullet} {' '.join(text.split())}")  # an item is one line
     return at + 1
 
 
@@ -137,53 +190,45 @@ def add_todo(notebook: Path, text: str) -> int:
     """Add text, or an empty item to fill in, to the quick entries; its line."""
     target = todo_file(notebook)
     lines = target.read_text(encoding="utf-8").rstrip("\n").split("\n")
-    if not any(line.startswith("## Quick entries") for line in lines):
-        lines += ["", "## Quick entries"]
-    at = add_item(lines, "## Quick entries", "- [ ]", text)
+    heading = find_heading(lines, "## Quick entries")
+    if heading is None:
+        heading = append(lines, "## Quick entries")
+    at = add_item(lines, heading, "- [ ]", text)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return at
-
-
-def history_file(notebook: Path) -> Path:
-    """The notebook's HISTORY.md, created with its title if missing."""
-    target = notebook / "HISTORY.md"
-    if not target.exists():
-        target.write_text(f"# History: {notebook.name}\n", encoding="utf-8")
-    return target
 
 
 def add_history(notebook: Path, text: str, today: dt.date) -> int:
     """Add text, or an empty item to fill in, under today's heading, the newest first; its line."""
     target = history_file(notebook)
     lines = target.read_text(encoding="utf-8").rstrip("\n").split("\n")
-    if not any(line.startswith(f"## {today}") for line in lines):
-        days = [at for at, line in enumerate(lines) if DAY.match(line)]
-        if days:
-            lines[days[0] : days[0]] = [f"## {today}", ""]
+    heading = find_heading(lines, f"## {today}")
+    if heading is None:
+        heading = next((at for at in headings(lines) if DAY.match(lines[at])), None)
+        if heading is None:
+            heading = append(lines, f"## {today}")
         else:
-            lines += ["", f"## {today}"]
-    at = add_item(lines, f"## {today}", "-", text)
+            lines[heading:heading] = [f"## {today}", ""]
+    at = add_item(lines, heading, "-", text)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return at
 
 
-def journal_file(notebook: Path) -> Path:
-    """The notebook's JOURNAL.md, created with its title if missing."""
-    target = notebook / "JOURNAL.md"
-    if not target.exists():
-        target.write_text(f"# Journal: {notebook.name}\n", encoding="utf-8")
-    return target
-
-
 def add_journal(notebook: Path, text: str, today: dt.date) -> int:
-    """Put text, or a line to write on, at the end under today's heading; its line."""
+    """Put text, or a line to write on, at the end of today, dated if it is new; its line."""
     target = journal_file(notebook)
-    content = target.read_text(encoding="utf-8").rstrip("\n")
-    if f"\n## {today}" not in f"\n{content}":
-        content += f"\n\n## {today}"
-    content = f"{content}\n\n{text}\n".lstrip("\n")
-    target.write_text(content, encoding="utf-8")
-    return content.count("\n")
+    lines = target.read_text(encoding="utf-8").rstrip("\n").split("\n")
+    heading = find_heading(lines, f"## {today}")
+    if heading is None:
+        heading = append(lines, f"## {today}")
+    # a day ends at the next one, not at the headings written in it
+    days = [at for at in headings(lines) if at > heading and DAY.match(lines[at])]
+    later = lines[days[0] :] if days else []
+    del lines[days[0] if days else len(lines) :]
+    at = append(lines, text)
+    lines += ["", *later] if later else []
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return at + 1
 
 
 def note_files(notebook: Path) -> list[Path]:

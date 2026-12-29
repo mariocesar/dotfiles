@@ -1,7 +1,9 @@
 """The notes command: parse the arguments, print one path. Shortcuts: notes.zsh."""
 
 import sys
+from collections.abc import Callable
 import datetime as dt
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -108,36 +110,42 @@ Add = Annotated[bool, typer.Option("--add", help="add TEXT, or an empty entry to
 Line = Annotated[bool, typer.Option("--line", help="print the entry's line, not the path")]
 
 
-def need_add(text: str | None, *, add: bool, line: bool) -> None:
+def special(  # noqa: PLR0913
+    ctx: typer.Context,
+    text: str | None,
+    *,
+    add: bool,
+    line: bool,
+    file: Callable[[Path], Path],
+    put: Callable[[Path, str], int],
+) -> None:
+    """Print the note's path, or its new entry's line."""
     if (text or line) and not add:
         raise NotesError("TEXT and --line go with --add")
+    notebook = notebooks.resolve(ctx.obj)
+    with notebooks.alone(notebook):
+        at = put(notebook, text or "") if add else None
+        print(at if line else file(notebook))
 
 
 @app.command()
 def todo(ctx: typer.Context, text: Text = None, *, add: Add = False, line: Line = False) -> None:
     """the notebook's TODO.md, its open work; --add: in its quick entries"""
-    need_add(text, add=add, line=line)
-    notebook = notebooks.resolve(ctx.obj)
-    at = notebooks.add_todo(notebook, text or "") if add else None
-    print(at if line else notebooks.todo_file(notebook))
+    special(ctx, text, add=add, line=line, file=notebooks.todo_file, put=notebooks.add_todo)
 
 
 @app.command()
 def journal(ctx: typer.Context, text: Text = None, *, add: Add = False, line: Line = False) -> None:
-    """the notebook's JOURNAL.md, what you did and thought; --add: at the end, under today"""
-    need_add(text, add=add, line=line)
-    notebook = notebooks.resolve(ctx.obj)
-    at = notebooks.add_journal(notebook, text or "", dt.date.today()) if add else None
-    print(at if line else notebooks.journal_file(notebook))
+    """the notebook's JOURNAL.md, what you did and thought; --add: at the end of today"""
+    put = partial(notebooks.add_journal, today=dt.date.today())
+    special(ctx, text, add=add, line=line, file=notebooks.journal_file, put=put)
 
 
 @app.command()
 def history(ctx: typer.Context, text: Text = None, *, add: Add = False, line: Line = False) -> None:
     """the notebook's HISTORY.md, what others would want to know; --add: under today, on top"""
-    need_add(text, add=add, line=line)
-    notebook = notebooks.resolve(ctx.obj)
-    at = notebooks.add_history(notebook, text or "", dt.date.today()) if add else None
-    print(at if line else notebooks.history_file(notebook))
+    put = partial(notebooks.add_history, today=dt.date.today())
+    special(ctx, text, add=add, line=line, file=notebooks.history_file, put=put)
 
 
 @app.command("list")

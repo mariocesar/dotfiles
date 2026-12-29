@@ -43,7 +43,10 @@ line in `.git/info/exclude`. Paths outside `$HOME` are an error.
 - `history` resolves or creates `HISTORY.md`. `history --add TEXT` adds `- TEXT`
   under the local date's heading, added above the older days.
 - `--add` without TEXT leaves an empty entry to fill in, one at most: the next
-  `--add` uses it.
+  one without TEXT uses it. TEXT never does, since the owner may be typing in
+  it. TEXT that starts with a dash goes after `--`.
+- A notebook is locked while an entry goes in, so agents can add at once. A
+  special note is not created beside a file whose name differs only in case.
 - `--line` prints the entry's line instead of the path. `n` uses it to open the
   editor there, with `+LINE`, and nvim in insert mode when the entry is empty.
 - `link` resolves or creates `.notes` in the checkout, a symlink to the

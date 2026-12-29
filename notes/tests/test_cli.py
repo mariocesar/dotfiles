@@ -1,9 +1,11 @@
 import re
+import sys
+import subprocess
 
 import pytest
 from typer.testing import CliRunner
 
-from notes import cli
+from notes import cli, notebooks
 from notes.utils import NotesError
 
 
@@ -60,6 +62,19 @@ def test_text_and_line_need_add(home, args):
     with pytest.raises(NotesError, match="--add"):
         notes("-n", "scratch", *args)
     assert not (home / ".notes").exists()
+
+
+def test_an_add_waits_for_the_one_before():
+    notebook = notebooks.resolve("scratch")
+    run = "import sys; from notes.cli import main; main(sys.argv[1:])"
+    command = [sys.executable, "-c", run, "-n", "scratch", "todo", "--add", "theirs"]
+    with notebooks.alone(notebook):
+        theirs = subprocess.Popen(command, stdout=subprocess.DEVNULL)
+        with pytest.raises(subprocess.TimeoutExpired):
+            theirs.wait(timeout=1)
+        notebooks.add_todo(notebook, "ours")
+    assert theirs.wait(timeout=10) == 0
+    assert (notebook / "TODO.md").read_text().endswith("\n- [ ] ours\n- [ ] theirs\n")
 
 
 def test_list(home):
