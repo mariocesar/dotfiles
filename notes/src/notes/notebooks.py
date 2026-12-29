@@ -3,6 +3,7 @@
 import re
 import datetime as dt
 from functools import cache
+import os
 from pathlib import Path
 
 from .utils import NotesError, git, logical_cwd
@@ -16,8 +17,8 @@ def library() -> Path:
     return Path.home() / ".notes"
 
 
-def container() -> Path:
-    """The git root, else cwd, as the shell sees it."""
+def checkout() -> Path:
+    """The git root, a linked worktree's included, else cwd, as the shell sees it."""
     cwd = logical_cwd()
     lines = git("rev-parse", "--show-prefix", "--show-toplevel")
     if lines:
@@ -30,8 +31,25 @@ def container() -> Path:
     return cwd
 
 
+def container() -> Path:
+    """The checkout; from a linked worktree, the main one's."""
+    root = checkout()
+    lines = git(
+        "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"
+    )
+    if lines:
+        toplevel, git_dir, common_dir = lines
+        if git_dir != common_dir and Path(common_dir).name == ".git":
+            main = Path(common_dir).parent
+            # git's paths are physical: walk from one to the other on the shell's path instead
+            seen = Path(os.path.normpath(root / os.path.relpath(main, toplevel)))
+            if seen.is_relative_to(Path.home()) and seen.exists() and seen.samefile(main):
+                return seen
+    return root
+
+
 def home_notebook() -> Path:
-    """home/<path>: the git root, else cwd, relative to $HOME."""
+    """home/<path>: the main worktree's root, else cwd, relative to $HOME."""
     cwd = logical_cwd()
     if cwd.is_relative_to(library()):
         return cwd  # a directory inside the library is its own notebook, never mirrored again
@@ -60,10 +78,10 @@ def resolve(name: str | None = None) -> Path:
 
 
 def link(notebook: Path) -> Path:
-    """<container>/.notes, a link to the notebook, created if missing and excluded from git."""
+    """<checkout>/.notes, a link to the notebook, created if missing and excluded from git."""
     if Path.cwd().is_relative_to(library().resolve()):
         raise NotesError("inside the library, there is no project to link")
-    path = container() / ".notes"
+    path = checkout() / ".notes"
     if not path.is_symlink() and not path.exists():
         path.symlink_to(notebook)
     elif path.resolve() != notebook.resolve():

@@ -10,8 +10,10 @@ one gets in the way, change it here instead of working around it.
   - *Named*: chosen by name from anywhere, under `named/`. `journal`, `global`
     or a host's name are ordinary names.
 - **Container**: the directory a home notebook stands for: the root of the git
-  repository, else the current directory. Git finds it and says nothing about
-  who it is.
+  repository, else the current directory. Every worktree of a repository has the
+  main one as its container. Git finds it and says nothing about who it is.
+- **Checkout**: the root of the worktree the shell is in: the container, or a
+  linked worktree of it.
 - **Identity**: what makes a notebook the same one everywhere: the container's
   path below `$HOME`, as the shell shows it, symlinks kept. It is never a hash,
   a flattened name or a git remote.
@@ -20,6 +22,6 @@ one gets in the way, change it here instead of working around it.
   - *Daily*: one file per day, in the journal.
 - **Entry**: a `## HH:MM` heading in the daily note and what is written under
   it.
-- **Link**: `.notes` in a container, pointing to its notebook, for tools that
-  read only the project.
+- **Link**: `.notes` in a checkout, pointing to its container's notebook, for
+  tools that read only the project.
 - **Shortcut**: a shell function that hands a path from notes to another tool.

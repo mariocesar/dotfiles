@@ -16,7 +16,8 @@ DESCRIPTION = """\
 Resolve a notebook and print a path inside it. Notes are plain Markdown files.
 
 \b
-  ~/.notes/home/<path>   the git root (else cwd) relative to $HOME; the default
+  ~/.notes/home/<path>   the git root (else cwd) relative to $HOME; the default,
+                         and one for all of a repository's worktrees
   ~/.notes/named/NAME    an explicit notebook, with -n NAME
 """
 
@@ -42,6 +43,8 @@ with other tools:
   glow -a "$(notes path)"                 browse the notebook
   rg --hidden postgres "$(notes path)"    search the notebook
   rg --hidden postgres ~/.notes           search everything
+  rg -tmd -m1 -d1 '^# ' "$(notes path)"   each note's title
+  ls ~/.notes/named                       the named notebooks
   notes list | fzf                        pick a note
   cd "$(notes path)"
 

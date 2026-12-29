@@ -14,6 +14,11 @@ def git_init(path):
     subprocess.run(["git", "init", "--quiet", path], check=True)
 
 
+def git_worktree(repo, path):
+    git_init(repo)
+    subprocess.run(["git", "worktree", "add", "--quiet", "--orphan", path], cwd=repo, check=True)
+
+
 def test_home_notebook_mirrors_cwd(home, cd):
     cd(home / "Projects/foo")
     assert notebooks.home_notebook() == home / ".notes/home/Projects/foo"
@@ -38,6 +43,26 @@ def test_home_notebook_through_a_symlink_inside_the_repo(home, cd):
     (home / "repo/link").symlink_to("real/deep")
     cd(home / "repo/link")
     assert notebooks.home_notebook() == home / ".notes/home/repo"
+
+
+@pytest.mark.parametrize("place", ["Projects/foo-fix", "Projects/foo/.trees/fix", ".codex/a/foo"])
+def test_home_notebook_from_a_worktree_is_the_main_ones(home, cd, place):
+    git_worktree(home / "Projects/foo", home / place)
+    cd(home / place / "src")
+    assert notebooks.home_notebook() == home / ".notes/home/Projects/foo"
+
+
+def test_home_notebook_from_a_worktree_keeps_the_logical_path(home, cd):
+    git_worktree(home.parent / "elsewhere/foo", home.parent / "elsewhere/foo-fix")
+    (home / "work").symlink_to(home.parent / "elsewhere")
+    cd(home / "work/foo-fix")
+    assert notebooks.home_notebook() == home / ".notes/home/work/foo"
+
+
+def test_home_notebook_from_a_worktree_whose_main_one_is_out_of_sight(home, cd):
+    git_worktree(home.parent / "elsewhere/foo", home / "foo-fix")
+    cd(home / "foo-fix")
+    assert notebooks.home_notebook() == home / ".notes/home/foo-fix"
 
 
 def test_home_notebook_without_git_is_cwd(home, cd, monkeypatch):
@@ -90,6 +115,14 @@ def test_link_is_at_the_git_root_and_excluded(home, cd):
     notebook = notebooks.resolve()
     assert notebooks.link(notebook) == home / "Projects/foo/.notes"
     assert (home / "Projects/foo/.notes").readlink() == notebook
+    assert "/.notes" in (home / "Projects/foo/.git/info/exclude").read_text().splitlines()
+
+
+def test_link_from_a_worktree_is_in_the_worktree(home, cd):
+    git_worktree(home / "Projects/foo", home / "Projects/foo-fix")
+    cd(home / "Projects/foo-fix/src")
+    assert notebooks.link(notebooks.resolve()) == home / "Projects/foo-fix/.notes"
+    assert (home / "Projects/foo-fix/.notes").readlink() == home / ".notes/home/Projects/foo"
     assert "/.notes" in (home / "Projects/foo/.git/info/exclude").read_text().splitlines()
 
 

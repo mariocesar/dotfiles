@@ -17,8 +17,9 @@ don't settle it in code. A change that settles one updates the file with it.
 `/Users/mario/Projects/foo` and `/home/mario/Projects/foo` both map to
 `~/.notes/home/Projects/foo`: use the logical path, not the physical one. A
 symlink to a folder inside a repository gives that repository's notebook. A
-directory inside the library is its own notebook, also when reached through a
-project's `.notes` link.
+linked worktree gives the main worktree's, or its own when the main one can't be
+reached on the shell's path. A directory inside the library is its own notebook,
+also when reached through a project's `.notes` link.
 
 The only writes into a repository are `link`'s: the `.notes` symlink, and its
 line in `.git/info/exclude`. Paths outside `$HOME` are an error.
@@ -37,7 +38,7 @@ line in `.git/info/exclude`. Paths outside `$HOME` are an error.
 - `today --entry` appends `## HH:MM` followed by a blank line using local time,
   preserving existing text. Every call appends an entry, even within the same
   minute. `nj --entry` does this and opens the editor.
-- `link` resolves or creates `.notes` in the container, a symlink to the
+- `link` resolves or creates `.notes` in the checkout, a symlink to the
   notebook, so tools that only read the project (coding agents) can read the
   notes. Repeated calls change nothing; anything else named `.notes` is an
   error, never replaced.
