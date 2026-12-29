@@ -2,6 +2,8 @@ return {
   {
     'folke/tokyonight.nvim', -- colorscheme
     cond = not vim.g.vscode,
+    priority = 1, -- last: gitsigns derives nearly invisible staged signs from it
+    config = function() require('mariocesar.theme') end
   },
   'tpope/vim-surround',
   'tpope/vim-repeat',

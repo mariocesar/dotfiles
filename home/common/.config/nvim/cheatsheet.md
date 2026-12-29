@@ -113,14 +113,14 @@ Case-insensitive until you type a capital. `:%s` previews live in a split.
 
 ## Windows, tabs, terminal
 
-|                                            |                                      |
-| ------------------------------------------ | ------------------------------------ |
-| `,%` `,"`                                  | Split vertical / horizontal          |
-| `,c` `,n`                                  | New tab / next tab                   |
-| `<C-w>` + `hjkl`                           | Move between splits                  |
-| `,s` `,q`                                  | Save / quit (Neovide: close buffer)  |
-| `,t` · `:below terminal`                   | Shell pane below                     |
-| `:Run` · `:Config` `,ve` · `:Reload` `,vr` | Run file · edit init.lua · source it |
+|                                             |                                         |
+| ------------------------------------------- | --------------------------------------- |
+| `,%` `,"`                                   | Split vertical / horizontal             |
+| `,c` `,n`                                   | New tab / next tab                      |
+| `<C-w>` + `hjkl`                            | Move between splits                     |
+| `,s` `,q`                                   | Save / quit (Neovide: close buffer)     |
+| `,t` · `:below terminal`                    | Shell pane below                        |
+| `:Run` · `:Config` `,ve` · `:restart` `,vr` | Run file · edit init.lua · restart nvim |
 
 ## Clipboard
 
