@@ -3,6 +3,8 @@ Description=espanso
 # The evdev worker panics with NoCompositor if it starts before niri
 PartOf=graphical-session.target
 After=graphical-session.target
+# Started over ssh it has no display, and would fail and restart forever
+Requisite=graphical-session.target
 # dms.service provides org.freedesktop.Notifications; earlier, the startup notification fails
 After=dms.service
 

@@ -4,6 +4,7 @@ Documentation=https://tailscale.com/kb/1597/linux-systray
 # Upstream's unit hangs off default.target; DMS owns org.kde.StatusNotifierWatcher, so start after it
 PartOf=graphical-session.target
 After=graphical-session.target dms.service
+Requisite=graphical-session.target
 
 [Service]
 ExecStart=/usr/bin/tailscale systray

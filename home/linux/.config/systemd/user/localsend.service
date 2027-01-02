@@ -4,6 +4,8 @@ Documentation=https://github.com/localsend/localsend
 # The tray icon registers with DMS's StatusNotifierWatcher
 PartOf=graphical-session.target
 After=graphical-session.target dms.service
+# Started over ssh it has no display, and would fail and restart forever
+Requisite=graphical-session.target
 
 [Service]
 ExecStart=/usr/bin/localsend --hidden

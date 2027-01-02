@@ -16,4 +16,11 @@ done
 
 systemctl --user daemon-reload
 # shellcheck disable=SC2086
-systemctl --user enable --now $units
+systemctl --user enable $units
+for unit in $units; do
+    # Over ssh there is no graphical session; its units wait for the next login.
+    # shellcheck disable=SC2046
+    if systemctl --user is-active --quiet $(systemctl --user show -p WantedBy --value "$unit"); then
+        systemctl --user start "$unit"
+    fi
+done
