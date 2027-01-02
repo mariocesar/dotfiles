@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# List the Git repositories under a directory with work that exists only on this machine.
+set -euo pipefail
+
+# COMMITS are on no remote, as of the last fetch. GONE ones are on branches whose
+# remote branch was deleted, usually after a merge.
+[ $# -gt 0 ] || set -- .
+
+live_branches() {
+    git -C "$1" for-each-ref refs/heads \
+        --format='%(if:equals=[gone])%(upstream:track)%(then)%(else)%(refname)%(end)' | sed '/^$/d'
+}
+
+count_unpushed() {
+    git -C "$1" rev-list --count --stdin --not --remotes
+}
+
+find "$@" -name node_modules -prune -o -name .git -print -prune | sort | while IFS= read -r dotgit; do
+    repo=${dotgit%/.git}
+    files=$(($(git -C "$repo" --no-optional-locks status --porcelain | wc -l)))
+    commits=0 gone=0 stashes=0
+
+    # A detached HEAD is on no branch.
+    if ! git -C "$repo" symbolic-ref -q HEAD >/dev/null; then
+        commits=$(echo HEAD | count_unpushed "$repo")
+    fi
+
+    # Branches and stashes belong to the main checkout, not to each of its worktrees.
+    if [ "$(git -C "$repo" rev-parse --git-dir)" = "$(git -C "$repo" rev-parse --git-common-dir)" ]; then
+        live=$(live_branches "$repo" | count_unpushed "$repo")
+        gone=$(($(git -C "$repo" rev-list --count --branches --not --remotes) - live))
+        commits=$((commits + live))
+        stashes=$(($(git -C "$repo" stash list | wc -l)))
+    fi
+
+    if [ $((commits + gone + files + stashes)) -gt 0 ]; then
+        remotes=$(git -C "$repo" remote | paste -sd, -)
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$commits" "$gone" "$files" "$stashes" "${remotes:-none}" "$repo"
+    fi
+done | {
+    printf 'COMMITS\tGONE\tFILES\tSTASHES\tREMOTE\tREPO\n'
+    cat
+} | column -t -s "$(printf '\t')"
