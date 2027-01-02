@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check Arch packages: config merges owed, orphans, stale builds, pacman errors, firmware.
+# Check Arch packages: config merges owed, orphans, pacman errors, firmware.
 . "$(dirname "$0")/../../lib.sh"
 has pacman || exit 0
 if [ -e /var/lib/pacman/db.lck ]; then
@@ -22,12 +22,6 @@ pacman-log() {
         $1 = substr($1, 2, 16); print}' /var/log/pacman.log
 }
 check pacman-log
-
-quickshell-build() {
-    if warning=$(quickshell --private-check-compat 2>&1); then return; fi
-    grep -oE 'built against Qt [0-9.]+ but the system has updated to Qt [0-9.]+' <<<"$warning"
-}
-if has quickshell; then check quickshell-build "yay -S --rebuild $(pacman -Qqo "$(command -v quickshell)")"; fi
 
 firmware() {
     # Exits 2 when there are none.
