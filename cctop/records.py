@@ -146,11 +146,15 @@ def transcript_meta(path: Path) -> dict:  # noqa: C901, PLR0912, PLR0915
             meta["branch"] = json.loads(b'"' + branches[-1] + b'"')
     if models := MODEL.findall(tail) or MODEL.findall(head):
         meta["model"] = models[-1].decode()
-    if usages := USAGE.findall(tail) or USAGE.findall(head):
-        meta["context"] = sum(int(n) for n in usages[-1])
     if (first := FIRST_UUID.search(head)) and (opened := FIRST_TS.search(head)):
         meta["family"], meta["opened"] = first.group(1).decode(), opened.group(1).decode()
-    lines = (head + b"\n" + tail).splitlines()
+    # apart only when something between them was not read
+    lines = ((b"" if st.st_size <= 2 * META_BYTES else b"\n").join((head, tail))).splitlines()
+    for raw in reversed(lines):
+        if USAGE.search(raw):
+            with contextlib.suppress(*ODD):
+                meta["context"] = context_tokens(json.loads(raw)["message"]["usage"])
+                break
     for raw in lines:
         if not META_LINE.match(raw):
             continue
@@ -324,6 +328,9 @@ def script_meta(script: Path | None) -> str | None:
 
 def context_tokens(usage: dict) -> int:
     """The context a request read: uncached input, cache writes and cache reads."""
+    # a reply that asked the advisor read it once per pass, and its totals add them up
+    passes = [p for p in usage.get("iterations") or () if p.get("type") == "message"]
+    usage = passes[-1] if passes else usage
     keys = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
     return sum(usage.get(k) or 0 for k in keys)
 
