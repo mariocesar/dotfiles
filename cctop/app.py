@@ -322,7 +322,7 @@ class Cctop(App):
     SessionList:focus > .option-list--option-highlighted { color: $block-cursor-foreground; }
     #viewer { width: 1fr; }
     #info { height: auto; padding: 0 1; background: $boost; }
-    Feed, Memory, #entry {
+    Feed, Memory, #entry, #context {
         height: 1fr;
         border: round $panel-lighten-2;
         border-title-color: $text-muted;
@@ -330,8 +330,8 @@ class Cctop(App):
         padding: 0 1;
         scrollbar-size-vertical: 1;
     }
-    Feed:focus, #entry:focus, Memory:focus-within { border: round $accent; }
-    #entry, Memory, Memory > Page { display: none; }
+    Feed:focus, #entry:focus, #context:focus, Memory:focus-within { border: round $accent; }
+    #entry, #context, Memory, Memory > Page { display: none; }
     Memory > Rows { height: 1fr; border: none; padding: 0; scrollbar-size-vertical: 1; }
     Memory > Page { scrollbar-size-vertical: 1; }
     Memory > Rows > .option-list--option-highlighted { color: $accent; }
@@ -363,6 +363,13 @@ class Cctop(App):
             "Memory",
             show=False,
             tooltip="show the memory the selected session was given, or close it",
+        ),
+        Binding(
+            "6",
+            "mode('context')",
+            "Context",
+            show=False,
+            tooltip="show what fills the selected session's or subagent's context, or close it",
         ),
         Binding(
             "a", "all", "Show finished", tooltip="also list finished workflows and idle subagents"
@@ -444,8 +451,8 @@ class Cctop(App):
             case "follow":
                 return viewer.transcript is not None and viewer.feed.display
             case "mode":
-                # also the way back from the memory view
-                return viewer.transcript is not None or viewer.memory.display
+                # also the way back from the memory and the context
+                return viewer.transcript is not None or bool(viewer.view)
             case "fullscreen":
                 return viewer.item is not None
             case "pager":
@@ -666,8 +673,9 @@ class Cctop(App):
             self.viewer.pane.focus()
             return
         memory = self.viewer.memory
-        if memory.has_focus_within or self.viewer.query_one("#entry").has_focus:
-            # one step back: from a memory to the list, from there or an entry to the transcript
+        views = (self.viewer.context, self.viewer.query_one("#entry"))
+        if memory.has_focus_within or any(v.has_focus for v in views):
+            # one step back: from a memory to the list, from there or another to the transcript
             if memory.display and memory.reading:
                 memory.read("")
             else:
@@ -893,12 +901,12 @@ class Cctop(App):
 
     def action_mode(self, mode: str | None = None) -> None:
         viewer = self.viewer
-        if mode == "memory" and self.live_only:
-            return  # no transcript panel shows there, and a hidden list would take the keys
-        if mode == "memory" and viewer.memory.display:
+        if mode in ("memory", "context") and self.live_only:
+            return  # no transcript panel shows there, and a hidden view would take the keys
+        if mode and mode == viewer.view:
             mode = None
-        # m steps to the next mode; from the memory view m and 5 go back to the transcript's own
-        step = 0 if viewer.memory.display else 1
+        # m steps to the next mode; from a view m and its own key go back to the transcript's
+        step = 0 if viewer.view else 1
         viewer.set_mode(mode or MODES[(MODES.index(viewer.mode) + step) % len(MODES)])
         remember("mode", viewer.mode)
 

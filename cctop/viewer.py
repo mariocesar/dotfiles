@@ -21,7 +21,7 @@ from textual.widget import Widget
 from textual.widgets import Input, RichLog, Static
 
 from .config import recall
-from .pages import Memory, Page
+from .pages import Context, Memory, Page
 from .records import (
     Transcript,
     age,
@@ -212,6 +212,7 @@ class Viewer(Vertical):
         # the session the item is in, whose memory the memory view shows
         self.session: Item | None = None
         self.memory = Memory()
+        self.context = Context()
         # the entry shown whole in the feed's place
         self.reading = ""
         self.transcript: Transcript | None = None
@@ -230,6 +231,7 @@ class Viewer(Vertical):
         yield Feed(id="feed", wrap=True, max_lines=8000, min_width=20)
         yield Page(id="entry")
         yield self.memory
+        yield self.context
         yield Input(id="search", placeholder="find in this text")
 
     @property
@@ -237,8 +239,22 @@ class Viewer(Vertical):
         return self.query_one(Feed)
 
     @property
+    def whose(self) -> Item | None:
+        """Whose context the context view shows: a subagent has its own."""
+        own = self.item and self.item.kind in ("subagent", "agent")
+        return self.item if own else self.session
+
+    @property
+    def view(self) -> str:
+        """What is in the feed's place, if anything: "memory" or "context"."""
+        shown = {"memory": self.memory, "context": self.context}
+        return next((name for name, widget in shown.items() if widget.display), "")
+
+    @property
     def pane(self) -> Widget:
-        """What takes the keys: the feed, an entry shown whole or the memory view."""
+        """What takes the keys: the feed, an entry shown whole, the memory or the context."""
+        if self.context.display:
+            return self.context
         if self.memory.display:
             return self.memory.pane
         return self.query_one("#entry") if self.reading else self.feed
@@ -321,6 +337,8 @@ class Viewer(Vertical):
         self.poll(initial=True)
         if self.memory.display:
             self.memory.open(session)
+        if self.context.display:
+            self.context.open(self.whose)
         self.update_info()
         self.app.refresh_footer()
 
@@ -505,9 +523,9 @@ class Viewer(Vertical):
         state = ("● FOLLOW" if follow else "‖ PAUSED", "bold green" if follow else "bold yellow")
         if not self.feed.display:
             state = ("q closes", "bold")
-        shown = "memory" if self.memory.display else self.mode
-        # memory apart: it is no mode of the transcript, but nothing else says it is there
-        tabs = " ".join(f"[{m}]" if m == shown else m for m in (*MODES, "│", "memory"))
+        shown = self.view or self.mode
+        # these two apart: no modes of the transcript, but nothing else says they are there
+        tabs = " ".join(f"[{m}]" if m == shown else m for m in (*MODES, "│", "memory", "context"))
         right = Text.assemble(state, "\n", (tabs, "dim"), justify="right")
         grid = Table.grid(expand=True)
         # a width keeps that much for the facts: in a narrow panel the mode line wraps instead
@@ -528,15 +546,19 @@ class Viewer(Vertical):
         self._resize_timer = self.set_timer(0.15, self.rerender)
 
     def set_mode(self, mode: str) -> None:
-        """A transcript mode, or "memory", which takes the feed's place and is never remembered."""
-        memory = self.memory
+        """A transcript mode, or a view that takes the feed's place and is never remembered."""
+        memory, context = self.memory, self.context
         entry = self.query_one("#entry")
-        within = memory.has_focus_within or entry.has_focus
+        within = memory.has_focus_within or context.has_focus or entry.has_focus
         self.reading, entry.display = "", False
-        memory.display, self.feed.display = mode == "memory", mode != "memory"
+        memory.display, context.display = mode == "memory", mode == "context"
+        self.feed.display = not self.view
         if mode == "memory":
             memory.open(self.session)
             memory.pane.focus()
+        elif mode == "context":
+            context.open(self.whose)
+            context.focus()
         else:
             self.mode = mode
             # after the layout: a feed that was hidden has no width until then

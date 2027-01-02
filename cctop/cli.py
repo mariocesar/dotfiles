@@ -316,6 +316,33 @@ def print_brief(session: str) -> None:
     print(safe(account(Item(path.stem, "session", path, info))).plain)
 
 
+@main.command("context")
+@click.argument("session", envvar="CLAUDE_CODE_SESSION_ID")
+def show_context(session: str) -> None:
+    """Print what fills a session's context: each kind of thing in it, and the largest ones.
+
+    SESSION is its path, its id or the start of its id; without one, the session that asks.
+    The last answered request is rebuilt from Claude Code's record of it, without asking a
+    model. The total is exact, and so is what each step added; within a step it is divided by
+    length. A reference opens with cctop print. In cctop it is key 6.
+    """
+    from rich.console import Console  # noqa: PLC0415
+
+    from .context import page  # noqa: PLC0415
+    from .records import transcript_meta, transcript_title  # noqa: PLC0415
+    from .render import safe  # noqa: PLC0415
+
+    path = transcript_path(session)
+    console = Console(highlight=False)
+    if not (shown := page(path, squares=console.is_terminal)):
+        raise SystemExit(f"cctop: no request is recorded in {path}")
+    with console.capture() as capture:
+        console.print(safe(transcript_title(transcript_meta(path), path.stem), "bold"))
+        console.print(shown)
+    # without the spaces that fill each row to the width
+    print(re.sub(r" +$", "", capture.get(), flags=re.MULTILINE), end="")
+
+
 @main.command("print")
 @click.argument("session")
 @click.option(

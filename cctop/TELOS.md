@@ -50,7 +50,7 @@ Ending ignorance: work was done and has not been looked at. Waiting costs nothin
 until the day is over.
 
 The list says what deserves a look. The look itself happens in the open
-transcript, on its messages and its memory, and new ways of reviewing belong
+transcript, on its messages, its memory and its context, and new ways of reviewing belong
 there.
 
 ## Open

@@ -1,4 +1,5 @@
 import re
+import io
 import json
 import mmap
 import os
@@ -7,11 +8,12 @@ import shlex
 import subprocess
 
 from rich.cells import cell_len
-from rich.console import RenderableType
+from rich.console import Console, RenderableType
 from rich.segment import Segment
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
+from textual import work
 from textual.app import ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
@@ -21,7 +23,8 @@ from textual.widget import Widget
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from .records import age, clip, mtime, read_text, tilde
+from .context import page
+from .records import ODD, age, clip, mtime, read_text, tilde
 from .render import safe
 from .sessions import Item
 
@@ -88,7 +91,12 @@ class Page(VerticalScroll):
         Binding("slash", "search", "Search", tooltip="find in this text; a capital matches case"),
         Binding("n", "next(1)", "Next", tooltip="the next match"),
         Binding("N", "next(-1)", "Previous", tooltip="the match before"),
-        Binding("y", "copy(0)", "Copy", tooltip="copy the command, the message or the memory"),
+        Binding(
+            "y",
+            "copy(0)",
+            "Copy",
+            tooltip="copy the command, the message, the memory or the context",
+        ),
         Binding("Y", "copy(1)", "Copy output", tooltip="copy what the command printed"),
     ]
 
@@ -175,6 +183,58 @@ class Page(VerticalScroll):
         self.app.copy_to_clipboard(text)
         lines = text.count("\n") + 1
         self.notify(f"copied the {name}, {lines} line{'s' if lines > 1 else ''}")
+
+
+class Context(Page):
+    """What fills the context of a session or a subagent, read again as it grows."""
+
+    def __init__(self) -> None:
+        super().__init__(id="context")
+        self.border_title = "context"
+        self.item: Item | None = None
+        self.read_at: float | None = None
+
+    def on_mount(self) -> None:
+        self.set_interval(2, self.poll)
+
+    def open(self, item: Item | None) -> None:
+        if not (item and self.item and item.key == self.item.key):
+            self.term, self.read_at = "", None
+            self.show("", [])
+            self.scroll_home(animate=False)
+        self.item = item
+        self.poll()
+
+    def poll(self) -> None:
+        if not self.display:
+            return
+        host = self.item.info.get("host") if self.item else ""
+        if host or not self.item:
+            why = f"its context is on {host}: cctop reads only this machine's"
+            self.show(safe(why if host else "no session selected", "dim"), [])
+        elif (at := mtime(self.item.path)) != self.read_at or at is None:
+            self.read_at = at
+            self.load(self.item)
+
+    @work(thread=True, exclusive=True)
+    def load(self, item: Item) -> None:
+        """Apart from the keys, which would wait for a long session."""
+        try:
+            shown = page(item.path, squares=True)
+        except OSError:
+            shown = None
+        except ODD:
+            shown = Text("(a record of a shape cctop does not know)", "dim")
+        self.app.call_from_thread(self.fill, item, shown)
+
+    def fill(self, item: Item, shown: RenderableType | None) -> None:
+        if self.item is None or item.key != self.item.key:
+            return  # another one was selected meanwhile
+        console = Console(width=100, file=io.StringIO())
+        console.print(shown or "")
+        text = re.sub(r" +$", "", console.file.getvalue(), flags=re.MULTILINE)
+        none = Text("no request is recorded in its transcript yet", "dim")
+        self.show(shown or none, [("context", text)] if shown else [])
 
 
 class Memory(Vertical):
