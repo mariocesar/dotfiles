@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shlex
 import signal
+import subprocess
 import time
 
 import click
@@ -34,7 +35,7 @@ import click
     "--live",
     "live_only",
     is_flag=True,
-    help="only live sessions, blocked first, then waiting for you, then running",
+    help="only live sessions, blocked first, then your turn, then waiting, then running",
 )
 @click.pass_context
 def main(
@@ -95,14 +96,20 @@ def some_kinds(_ctx: click.Context, _param: click.Parameter, value: str | None) 
 @click.option(
     "--since", metavar="WHEN", callback=since_when, help="add the sessions finished since: 7d, 12h"
 )
-def list_live(since: float | None) -> None:
+@click.option("--json", "as_lines", is_flag=True, help="one JSON object per line, with more in it")
+def list_live(since: float | None, *, as_lines: bool) -> None:
     """Print the live sessions, one line each: state, age, project, title, id.
 
-    Blocked first, then waiting for you, then running, then finished ones with --since.
+    Blocked first, then your turn, then waiting on another session, then running, then
+    finished ones with --since.
+
+    --json adds the whole directory, when it started and ended, what it waits on, and the
+    commits made in its directory while it ran, which another session may have made.
     """
     from .records import age  # noqa: PLC0415
     from .render import safe  # noqa: PLC0415
-    from .sessions import fetch_remote, hosts, scan, scan_recent, walk  # noqa: PLC0415
+    from .search import json_line  # noqa: PLC0415
+    from .sessions import commits, fetch_remote, hosts, scan, scan_recent, walk  # noqa: PLC0415
 
     remote = {host: fetch_remote(host) for host in hosts()}
     (group,) = scan(show_all=False, query="", live_only=True, remote=remote, earlier=False, seen={})
@@ -118,13 +125,103 @@ def list_live(since: float | None) -> None:
                 sessions.append(session)
     for session in sessions:
         i = session.info
+        if as_lines:
+
+            def at(when: float) -> str:
+                return datetime.fromtimestamp(when).astimezone().isoformat(timespec="seconds")
+
+            began, host = i.get("opened") or "", i.get("host")
+            ended = "" if i["live"] else at(i["mtime"])
+            here = began and i.get("cwd") and not host
+            out = {
+                "state": i["attention"],
+                "on": i.get("waiting_for"),
+                "since": at(i["since"]) if i["since"] else "",
+                "session": i["sid"],
+                "title": i["title"],
+                "host": host,
+                "directory": i.get("cwd"),
+                "started": at(datetime.fromisoformat(began).timestamp()) if began else "",
+                "ended": ended,
+                "commits": commits(i["cwd"], began, ended) if here else [],
+            }
+            print(json_line(out))
+            continue
         ago = age(i["since"]) if i["since"] else "-"
         fields = (i["attention"], ago, Path(i.get("cwd", "")).name, i["title"], i["sid"])
         print("\t".join(" ".join(safe(f).plain.split()) for f in fields))
 
 
+@main.command("changes")
+def list_changes() -> None:
+    """Print this repository's uncommitted files, each with the session that edited it.
+
+    One line each: file, state, age of the edit, title, id. The state is "this" for the
+    session that asks, "live" or "finished". A file that several sessions edited since its
+    last commit has a line for each. A file with only "-" was changed by a shell command, by
+    the owner, or by a session whose transcript is gone.
+    """
+    from .records import age, transcript_meta, transcript_title  # noqa: PLC0415
+    from .render import safe  # noqa: PLC0415
+    from .search import changes, transcripts  # noqa: PLC0415
+    from .sessions import live_records  # noqa: PLC0415
+
+    top = ["git", "rev-parse", "--show-toplevel"]
+    root = subprocess.run(top, capture_output=True, check=False, text=True).stdout.strip()  # noqa: S603
+    if not root:
+        raise SystemExit("cctop: not in a git repository")
+    state = {s["sessionId"]: "live" for s in live_records()}
+    state[os.environ.get("CLAUDE_CODE_SESSION_ID")] = "this"
+    every = transcripts()
+    for file, sessions in changes(Path(root)).items():
+        name = os.path.relpath(file)
+        for sid in sorted(sessions, key=lambda s: sessions[s], reverse=True):
+            title = transcript_title(transcript_meta(every[sid][0]), sid)
+            fields = (name, state.get(sid, "finished"), age(sessions[sid]), title, sid)
+            print("\t".join(" ".join(safe(f).plain.split()) for f in fields))
+        if not sessions:
+            print("\t".join((safe(name).plain, *"----")))
+
+
+@main.command("usage")
+def show_usage() -> None:
+    """Print how much of the plan's limits is used, and what this machine's sessions cost.
+
+    One line each: what, how much, and a note. To estimate how many more tasks fit in the
+    week: the share of the week's cost a task had, times the week's percent, is what it took.
+    Costs are at API prices, count a session from its start, even before the week, and leave
+    out other machines on the same plan.
+    """
+    from .config import CLAUDE_DIR  # noqa: PLC0415
+    from .records import age, mtime, read_json, span  # noqa: PLC0415
+    from .sessions import RATE_LIMITS, STATUS, fills, plan_limits  # noqa: PLC0415
+
+    now = time.time()
+    if not (plan := plan_limits(now)):
+        raise SystemExit(f"cctop: no status line has reported a limit in {CLAUDE_DIR}")
+    reported, limits = plan
+    for key, limit in limits.items():
+        note = f"reported {age(reported)} ago"
+        if resets := limit.get("resets_at"):
+            note += f", resets in {span(resets - now)}"
+        if full := fills(key, limit, reported, now):
+            note += f", full {datetime.fromtimestamp(full).astimezone():%a %-d %H:%M} at this pace"
+        label = RATE_LIMITS.get(key, key.replace("_", " "))
+        print(f"{label}\t{limit['used_percentage']:.0f}%\t{note}")
+    began = (limits.get("seven_day", {}).get("resets_at") or now) - 7 * 86400
+    costs = {
+        f.stem: (read_json(f).get("cost") or {}).get("total_cost_usd") or 0
+        for f in STATUS.glob("*.json")
+        if (mtime(f) or 0) >= began
+    }
+    print(f"week's cost\t${sum(costs.values()):.2f}\t{len(costs)} sessions on this machine")
+    if (mine := costs.get(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))) is not None:
+        print(f"this session\t${mine:.2f}\tsince it started")
+
+
 @main.command("search")
 @click.argument("terms", nargs=-1)
+@click.option("--any", "some", is_flag=True, help="entries with some of TERMS, the best first")
 @click.option(
     "-k", "--kind", "kinds", metavar="KIND,…", callback=some_kinds, help="only these kinds"
 )
@@ -137,9 +234,10 @@ def list_live(since: float | None) -> None:
 )
 @click.option("--since", metavar="WHEN", callback=since_when, help="12h, 7d, 2w or 2026-12-01")
 @click.option("--json", "as_lines", is_flag=True, help="every match, one JSON object per line")
-def search_sessions(
+def search_sessions(  # noqa: PLR0913
     terms: tuple[str, ...],
     *,
+    some: bool,
     kinds: tuple[str, ...],
     project: Path | None,
     since: float | None,
@@ -147,8 +245,10 @@ def search_sessions(
 ) -> None:
     """Search what sessions said, ran and got back, subagents included.
 
-    An entry matches when it has every one of TERMS, in any case; quote a phrase. Without
-    TERMS, -k or --since says what to list. The session that asks is left out.
+    An entry matches when it has every one of TERMS, in any case; quote a phrase. With --any,
+    some of them are enough, and rare words in short entries come first: give it every word
+    the thing may go by. Without TERMS, -k or --since says what to list. The session that
+    asks is left out.
 
     \b
     Kinds, in the order they are shown:
@@ -176,13 +276,44 @@ def search_sessions(
     dirs = [project.expanduser().resolve()] if project else project_dirs()
     if project and not dirs[0].is_dir():
         raise SystemExit(f"cctop: no directory {project}")
-    found, elsewhere = search(terms, kinds=kinds or KINDS, since=since or 0, dirs=dirs)
+    found, elsewhere = search(terms, some=some, kinds=kinds or KINDS, since=since or 0, dirs=dirs)
     if as_lines:
-        for e in sorted((e for hits in found.values() for e in hits), key=lambda e: e["when"]):
+        every = [e for hits in found.values() for e in hits]
+        for e in sorted(every, key=lambda e: (-e["score"], e["when"])):
             print(as_json(e))
         return
-    for text in report(found, elsewhere, terms):
+    for text in report(found, elsewhere, terms, some=some):
         print(text)
+
+
+def transcript_path(session: str) -> Path:
+    """A session's transcript, from its path, its id or the start of its id."""
+    from .config import CLAUDE_DIR  # noqa: PLC0415
+
+    if (path := Path(session)).is_file():
+        return path
+    found = [f for f in (CLAUDE_DIR / "projects").glob("*/*.jsonl") if f.stem.startswith(session)]
+    if len(found) != 1:
+        raise SystemExit(f"cctop: {len(found) or 'no'} sessions start with {session!r}")
+    return found[0]
+
+
+@main.command("brief")
+@click.argument("session")
+def print_brief(session: str) -> None:
+    """Print what a session was asked, its commits, the files it edited and its last reply.
+
+    Enough to go on from it, or to tell another session about it, without its whole
+    transcript. SESSION is its path, its id or the start of its id.
+    """
+    from .records import transcript_meta, transcript_title  # noqa: PLC0415
+    from .render import safe  # noqa: PLC0415
+    from .sessions import Item, account  # noqa: PLC0415
+
+    path = transcript_path(session)
+    meta = transcript_meta(path)
+    info = {"cwd": "", **meta, "title": transcript_title(meta, path.stem)}
+    print(safe(account(Item(path.stem, "session", path, info))).plain)
 
 
 @main.command("print")
@@ -201,7 +332,6 @@ def print_transcript(session: str, *, kinds: tuple[str, ...]) -> None:
     SESSION is its path, its id or the start of its id. SESSION:ENTRY, as cctop search
     prints it, is one entry whole, with the call or the result it goes with.
     """
-    from .config import CLAUDE_DIR  # noqa: PLC0415
     from .render import transcript_text  # noqa: PLC0415
 
     path = Path(session)
@@ -228,11 +358,5 @@ def print_transcript(session: str, *, kinds: tuple[str, ...]) -> None:
         for e in shown:
             sys.stdout.write(entry_text(e))
         return
-    if not path.is_file():
-        sessions = (CLAUDE_DIR / "projects").glob("*/*.jsonl")
-        found = [f for f in sessions if f.stem.startswith(session)]
-        if len(found) != 1:
-            raise SystemExit(f"cctop: {len(found) or 'no'} sessions start with {session!r}")
-        path = found[0]
-    for text in transcript_text(path, color=sys.stdout.isatty()):
+    for text in transcript_text(transcript_path(session), color=sys.stdout.isatty()):
         sys.stdout.write(text)

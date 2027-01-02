@@ -18,9 +18,9 @@ is not the default one.
 
 In the list a state is a mark in a color, in the words of `ONTOLOGY.md`, the
 same for a session and for what runs under it: `■` red is blocked, `❯` yellow
-is your turn and cyan is detached, a green circle is running, `·` dim is
-silent, and `✓`, done, has no color. The circle is filled, `●`, on a session
-and in outline, `○`, on what runs under one. A mark with thin strokes is hard
+is your turn, magenta is waiting and cyan is detached, a green circle is
+running, `·` dim is silent, and `✓`, done, has no color. The circle is filled,
+`●`, on a session and in outline, `○`, on what runs under one. A mark with thin strokes is hard
 to notice. The word for a state is in the header's counts and the open
 session's info bar, not in the row. A kind is told by its shape.
 

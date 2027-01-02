@@ -12,6 +12,9 @@ the way, change it here instead of working around it.
   - *Blocked*: stalled on the owner, who answers. A background session stays
     blocked after its process is stopped, until it is answered or removed.
   - *Your turn*: it stopped, and the owner reviews.
+  - *Waiting*: it stopped after writing to another live session, which has not
+    answered. The owner can review it, and need not. One that ends by asking the
+    owner is *your turn*.
   - *Detached*: it stopped in the background, where nobody watches, and asks
     nothing. A fork was sent to do something, so it is *your turn* until seen.
   - *Running*: in flight, and the owner watches, whether a record says so or

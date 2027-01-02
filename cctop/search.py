@@ -3,6 +3,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -14,7 +15,9 @@ from .records import (
     TOOL_ID,
     WANTED,
     clip,
+    edited,
     mtime,
+    parse,
     read_json,
     record_entries,
     tilde,
@@ -51,7 +54,7 @@ def entries(sid: str, path: Path, wanted: Callable[[bytes], bool]) -> Iterator[d
             if not WANTED.search(raw) and b'"subtype":"away_summary"' not in raw:
                 continue
             try:
-                rec = json.loads(raw)
+                rec = parse(raw)
                 found = [e for e in record_entries(rec) if e[1]]
                 stamp = rec.get("timestamp") or ""
                 when = datetime.fromisoformat(stamp).timestamp() if stamp else 0
@@ -91,20 +94,22 @@ def project_dirs() -> list[Path]:
 
 
 # a search's own calls and results would answer the next search
-OWN = re.compile(r"\bcctop\b.*\b(?:search|print)\b")
+OWN = re.compile(r"\bcctop\b.*\b(?:search|print|brief)\b")
 
 
 def search(  # noqa: C901
-    terms: tuple[str, ...], *, kinds: tuple[str, ...], since: float, dirs: list[Path]
+    terms: tuple[str, ...], *, some: bool, kinds: tuple[str, ...], since: float, dirs: list[Path]
 ) -> tuple[dict[str, list[dict]], int]:
-    """Matching entries by session under dirs, and how many sessions match elsewhere."""
-    words = [t.casefold() for t in terms]
+    """Entries with every term, or some of them, by session under dirs; and how many elsewhere."""
+    words = [t.casefold() for t in dict.fromkeys(terms)]
     # JSON writes these as they are, so a line without them needs no parsing
     plain = [w.encode() for w in words if w.isascii() and w.isprintable() and not {*w} & {*'"\\'}]
+    enough = min(1, len(words)) if some else len(words)
 
     def wanted(raw: bytes) -> bool:
         low = raw.lower() if plain else raw
-        return all(w in low for w in plain)
+        # a term that JSON may write another way could be in any line
+        return len(words) - len(plain) + sum(w in low for w in plain) >= enough
 
     files = transcripts()
     hits: dict[str, list[dict]] = {}
@@ -119,10 +124,10 @@ def search(  # noqa: C901
                 if (
                     e["kind"] in kinds
                     and e["when"] >= since
-                    and all(w in text for w in words)
+                    and sum(w in text for w in words) >= enough
                     and not (e["tool"] == "Bash" and OWN.search(e["input"].get("command", "")))
                 ):
-                    hits.setdefault(sid, []).append(e)
+                    hits.setdefault(sid, []).append({**e, "score": 0.0})
 
     def under(directory: str) -> bool:
         return any(Path(directory).is_relative_to(d) for d in dirs)
@@ -139,7 +144,20 @@ def search(  # noqa: C901
             title = transcript_title(metas[sid], sid)
             inside[sid] = [{**e, "title": title} for e in kept]
         elsewhere += bool(own) and not kept
+    if some:
+        score([e for kept in inside.values() for e in kept], words)
     return inside, elsewhere
+
+
+def score(hits: list[dict], words: list[str]) -> None:
+    """Weigh entries as search engines do (BM25): by rare words, and by short entries."""
+    counts = [Counter({w: e["text"].casefold().count(w) for w in words}) for e in hits]
+    average = sum(len(e["text"]) for e in hits) / max(len(hits), 1)
+    for w in words:
+        having = sum(c[w] > 0 for c in counts)
+        rarity = math.log(1 + (len(hits) - having + 0.5) / (having + 0.5))
+        for e, c in zip(hits, counts, strict=True):
+            e["score"] += rarity * c[w] / (c[w] + 1.2 * len(e["text"]) / average)
 
 
 def one_line(text: str, n: int) -> str:
@@ -162,11 +180,14 @@ SESSIONS_SHOWN = 10
 PASSAGES_SHOWN = 3
 
 
-def report(found: dict[str, list[dict]], elsewhere: int, terms: tuple[str, ...]) -> Iterator[str]:
+def report(
+    found: dict[str, list[dict]], elsewhere: int, terms: tuple[str, ...], *, some: bool
+) -> Iterator[str]:
     words = [t.casefold() for t in terms]
-    newest = sorted(found, key=lambda s: max(e["when"] for e in found[s]), reverse=True)
-    for sid in newest[:SESSIONS_SHOWN]:
-        hits = sorted(found[sid], key=lambda e: (KINDS.index(e["kind"]), -e["when"]))
+    # the best first with --any, else the newest
+    best = {sid: max((e["score"], e["when"]) for e in hits) for sid, hits in found.items()}
+    for sid in sorted(found, key=lambda s: best[s], reverse=True)[:SESSIONS_SHOWN]:
+        hits = sorted(found[sid], key=lambda e: (-e["score"], KINDS.index(e["kind"]), -e["when"]))
         counts = Counter(e["kind"] for e in hits)
         last = datetime.fromtimestamp(max(e["when"] for e in hits)).astimezone()
         title = one_line(hits[0]["title"], 60)
@@ -176,10 +197,13 @@ def report(found: dict[str, list[dict]], elsewhere: int, terms: tuple[str, ...])
             yield f"  {e['ref']}  {e['kind']}  {passage(e, words)}"
         yield ""
     if (more := len(found) - SESSIONS_SHOWN) and more > 0:
-        yield f"{more} older sessions match too: add a word, -k or --since, or use --json"
+        which, add = ("other", "") if some else ("older", "a word, ")
+        yield f"{more} {which} sessions match too: add {add}-k or --since, or use --json"
     if not found:
         kept = read_json(CLAUDE_DIR / "settings.json").get("cleanupPeriodDays", 30)
         yield f"nothing found here; Claude Code keeps transcripts for {kept} days"
+        if len(words) > 1 and not some:
+            yield "no entry has every term: --any takes those with some, the best first"
     if elsewhere:
         yield f"{elsewhere} sessions match in other directories: -p DIR for one, -p ~ for all"
 
@@ -202,9 +226,56 @@ def as_json(e: dict) -> str:
         "title": e["title"],
         "directory": e["directory"],
     }
+    return json_line(out)
+
+
+def json_line(out: dict) -> str:
     # half an emoji, which no output can encode, is written as its escape
     text = json.dumps({k: v for k, v in out.items() if v}, ensure_ascii=False)
     return re.sub(r"[\ud800-\udfff]", lambda m: f"\\u{ord(m[0]):04x}", text)
+
+
+def changes(root: Path) -> dict[Path, dict[str, float]]:  # noqa: C901
+    """A repository's uncommitted files, each with who edited it since its last commit, and when."""
+    git = ["git", "-C", str(root)]
+    listed = subprocess.run(  # noqa: S603
+        [*git, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"],
+        capture_output=True,
+        check=True,
+    ).stdout
+    files: dict[Path, dict[str, float]] = {
+        root / os.fsdecode(entry[3:]): {} for entry in listed.split(b"\0") if entry
+    }
+    named = re.compile(b"|".join(re.escape(os.fsencode(f.name)) for f in files) or rb"(?!)")
+    found: dict[str, list[tuple[str, Path, float]]] = {}
+    every = transcripts()
+    for sid, paths in every.items():
+        for path in paths:
+            with path.open("rb") as f:
+                for raw in f:
+                    if b'"structuredPatch"' not in raw or not named.search(raw):
+                        continue
+                    try:
+                        rec = parse(raw)
+                        # a dotfile can be edited by the link to it
+                        file = Path(edited(rec)).resolve()
+                        when = datetime.fromisoformat(rec["timestamp"]).timestamp()
+                    except ODD:
+                        continue
+                    if file in files:
+                        found.setdefault(sid, []).append((str(rec.get("uuid")), file, when))
+    # a fork repeats its parent's records: they count in the session opened first
+    owner: dict[str, str] = {}
+    for sid in sorted(found, key=lambda s: transcript_meta(every[s][0]).get("opened") or "~"):
+        for uuid, file, when in found[sid]:
+            if owner.setdefault(uuid, sid) == sid:
+                files[file][sid] = max(when, files[file].get(sid, 0))
+    for file, sessions in files.items():
+        if sessions:
+            log = [*git, "log", "-1", "--format=%ct", "--", str(file)]
+            last = subprocess.run(log, capture_output=True, check=False, text=True).stdout  # noqa: S603
+            files[file] = {s: at for s, at in sessions.items() if at > int(last or 0)}
+    return files
 
 
 def entries_at(sid: str, paths: list[Path], uuid: str) -> list[dict]:

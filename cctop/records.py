@@ -9,10 +9,20 @@ import time
 
 
 # cheap prefilter before json.loads; escaped quotes inside blobs never match
-WANTED = re.compile(rb'"type":\s*"(?:assistant|user|ai-title)"')
+WANTED = re.compile(rb'"type":\s*"(?:assistant|user|ai-title|queued_command)"')
 # transcripts carry multi-MB request blobs; only the tail is ever read
 TAIL_BYTES = 4_000_000
 MAX_RECORDS = 600
+
+
+def parse(raw: bytes) -> dict:
+    """A transcript's record. One sent while the agent worked is kept apart: here it is a user's."""
+    rec = json.loads(raw)
+    sent = rec.get("attachment") if isinstance(rec, dict) else None
+    if isinstance(sent, dict) and sent.get("type") == "queued_command":
+        rec |= {"type": "user", "origin": sent.get("origin"), "isMeta": sent.get("isMeta")}
+        rec["message"] = {"role": "user", "content": sent.get("prompt")}
+    return rec
 
 
 def age(ts: float) -> str:
@@ -112,7 +122,7 @@ COST = {
 _meta_cache: dict[Path, tuple[tuple[int, float], dict]] = {}
 
 
-def transcript_meta(path: Path) -> dict:  # noqa: C901, PLR0912
+def transcript_meta(path: Path) -> dict:  # noqa: C901, PLR0912, PLR0915
     try:
         st = path.stat()
     except OSError:
@@ -152,7 +162,9 @@ def transcript_meta(path: Path) -> dict:  # noqa: C901, PLR0912
             if rec.get(key):
                 meta[key] = rec[key]
     # where it stopped: the first line of what the agent last said, never from before a gap
-    for raw in reversed(lines if st.st_size <= 2 * META_BYTES else tail.splitlines()):
+    end = lines if st.st_size <= 2 * META_BYTES else tail.splitlines()
+    asks = False
+    for raw in reversed(end):
         if b'"type":"assistant"' not in raw or b'"type":"text"' not in raw:
             continue
         try:
@@ -161,9 +173,30 @@ def transcript_meta(path: Path) -> dict:  # noqa: C901, PLR0912
             continue
         if rec.get("type") == "assistant" and not rec.get("isSidechain") and (said := texts(rec)):
             meta["lastReply"] = clip(said[-1].splitlines()[0], 200)
+            asks = bool(re.search(r"\?\W*$", said[-1]))
             break
+    # whom it wrote to and has no answer from, unless it ends by asking the owner
+    meta["asked"] = []
+    for raw in reversed([] if asks else end):
+        if b'"tool_use_id"' in raw or not WANTED.search(raw):
+            continue
+        with contextlib.suppress(*ODD):
+            rec = parse(raw)
+            if rec.get("type") == "assistant":
+                calls = [b for b in blocks(rec) if b.get("name") == "SendMessage"]
+                meta["asked"] += [str(b["input"]["to"]) for b in calls]
+            elif any("<cross-session-message" in t or is_prompt(rec, t) for t in texts(rec)):
+                break
     _meta_cache[path] = (stamp, meta)
     return meta
+
+
+def edited(rec: dict) -> str:
+    """The file an Edit or a Write changed, when a record is the result of one that worked."""
+    result = rec.get("toolUseResult")
+    if isinstance(result, dict) and "structuredPatch" in result:
+        return str(result.get("filePath") or "")
+    return ""
 
 
 def transcript_title(meta: dict, sid: str) -> str:
@@ -209,9 +242,11 @@ def is_prompt(rec: dict, text: str) -> bool:
 # who wrote an entry, or what it is, in the order a search shows them
 KINDS = ("me", "summary", "agent", "peer", "error", "call", "output", "thinking")
 REJECTED = "The user doesn't want to "
+# what Claude Code writes around a message a subagent gets while it works
+MID_TURN = re.compile(r"The user sent a new message while you were working:\n(.*)\n\nThis is", re.S)
 
 
-def user_entry(rec: dict, text: str) -> tuple[str, str] | None:  # noqa: PLR0911
+def user_entry(rec: dict, text: str) -> tuple[str, str] | None:  # noqa: C901, PLR0911
     """The kind and words of a user record's text, which is often not the owner's."""
     origin = (rec.get("origin") or {}).get("kind")
     if rec.get("isCompactSummary"):
@@ -232,6 +267,8 @@ def user_entry(rec: dict, text: str) -> tuple[str, str] | None:  # noqa: PLR0911
             return "output", "\n".join(filter(None, printed))
         if origin != "human":
             return None
+    if wrapped := MID_TURN.match(text):
+        text = wrapped[1]
     return "me", text  # an interruption too
 
 
@@ -346,7 +383,7 @@ class Transcript:
             if not WANTED.search(raw):
                 continue
             try:
-                rec = json.loads(raw)
+                rec = parse(raw)
             except ValueError:
                 continue
             if isinstance(rec, dict) and self.absorb(rec):
@@ -435,7 +472,7 @@ class Totals:
                     except ValueError:
                         continue
                     self.calls[bash.group(1)] = call
-            elif b'"type":"user"' not in raw:
+            elif b'"type":"user"' not in raw and b'"type":"queued_command"' not in raw:
                 continue
             elif b'"tool_use_id"' in raw:
                 result = RESULT_OF.search(raw)
@@ -445,7 +482,7 @@ class Totals:
                     self.shells.setdefault(task.group(1).decode(), call)
             else:
                 try:
-                    rec = json.loads(raw)
+                    rec = parse(raw)
                 except ValueError:
                     continue
                 if rec.get("isMeta") or rec.get("isSidechain"):

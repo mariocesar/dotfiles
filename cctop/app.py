@@ -39,7 +39,6 @@ from .records import (
     clip,
     context_tokens,
     kilo,
-    mtime,
     read_json,
     span,
     tilde,
@@ -47,13 +46,16 @@ from .records import (
 )
 from .render import MODES, grid, safe, transcript_text
 from .sessions import (
+    RATE_LIMITS,
     RUNTIME,
     STATUS,
     Item,
     briefing,
     fetch_remote,
+    fills,
     hosts,
     look,
+    plan_limits,
     scan,
     seen,
     walk,
@@ -81,43 +83,6 @@ class Grip(Widget):
             left = self.app.query_one("#left")
             width = event.screen_x - left.region.x
             self.app.list_width = self.app.fit_list(width, self.app.size.width)
-
-
-RATE_LIMITS = {
-    "five_hour": "5 hours",
-    "seven_day": "week",
-    "seven_day_opus": "week opus",
-    "seven_day_sonnet": "week sonnet",
-}
-
-
-def plan_limits(now: float) -> tuple[float, dict[str, dict]] | None:
-    """The plan's limits still running, as the freshest status line reported them, and when."""
-    files = sorted(STATUS.glob("*.json"), key=lambda p: mtime(p) or 0)
-    for path in reversed(files):
-        if limits := read_json(path).get("rate_limits"):
-            # Claude Code drops a window once it resets; this file may be older
-            running = {
-                key: limit
-                for key, limit in limits.items()
-                if isinstance(limit, dict)
-                and limit.get("used_percentage") is not None
-                and not 0 < (limit.get("resets_at") or 0) <= now
-            }
-            return mtime(path) or now, running
-    return None
-
-
-def fills(key: str, limit: dict, reported: float, now: float) -> float | None:
-    """When a week's limit is full at the pace so far, if that comes before it resets."""
-    pct, resets = limit["used_percentage"], limit.get("resets_at")
-    if not (key.startswith("seven_day") and resets and pct):
-        return None
-    start = resets - 7 * 86400
-    spent = reported - start
-    full = start + spent * 100 / pct
-    # the first day's average swings too much to say anything
-    return full if spent / 86400 > 1 and now < full < resets else None
 
 
 class Usage(Static):

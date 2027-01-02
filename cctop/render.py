@@ -3,7 +3,6 @@ from collections.abc import Iterator
 from datetime import datetime
 from functools import cache
 import io
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -28,6 +27,7 @@ from .records import (
     entry_key,
     is_prompt,
     kilo,
+    parse,
     result_text,
     tag,
     tilde,
@@ -42,6 +42,7 @@ STATE_STYLE = {"running": "green", "done": "", "silent": "dim"}
 STATE_MARK = {
     "blocked": "■",
     "your turn": "❯",
+    "waiting": "❯",
     "detached": "❯",
     "running": "●",
     "silent": "·",
@@ -248,7 +249,7 @@ def transcript_text(path: Path, *, color: bool) -> Iterator[str]:
             if not WANTED.search(raw):
                 continue
             try:
-                rec = json.loads(raw)
+                rec = parse(raw)
             except ValueError:
                 continue
             day, lines = record_lines(rec, "whole", day)
@@ -429,12 +430,14 @@ def card(
     name_w = max(2, wide - 3 - len(state) - sum(len(t) for t, _ in marks))
     name = (fit(clip(i["title"], name_w), name_w), "bold")
     one = Text.assemble((f"{lead} ", color), name, " ", *marks, (state, color))
-    if waiting := i["waiting_for"]:
-        hint = (waiting, color)
+    if i["waiting_for"] and i["status"] != "asked":
+        hint = (i["waiting_for"], color)
     else:
         # it stopped: where the agent left it. Otherwise what it was asked
-        reply = i.get("lastReply", "") if i["status"] in ("idle", "detached") else ""
-        hint = (reply or i.get("lastPrompt", ""), "")
+        reply = i.get("lastReply", "") if i["status"] in ("idle", "asked", "detached") else ""
+        # another session answers it, and the owner still may
+        on = f"on {i['waiting_for']} · " if i["status"] == "asked" else ""
+        hint = (on + (reply or i.get("lastPrompt", "")), "")
     # one column for every card's project and branch
     where_w = min(where_w, room // 2)
     spot, under = (fit(where(i), where_w), "dim"), (f"+{hidden} " if hidden else "", "dim")
