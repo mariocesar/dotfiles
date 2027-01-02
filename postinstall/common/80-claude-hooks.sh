@@ -8,8 +8,9 @@ hooks=~/.claude/hooks.json
 # Transcripts older than this are deleted (default 30 days), and cctop's history reads them.
 # keep-status saves what the status line is told, for cctop's usage panel, and passes it on.
 # A worktree starts from the remote's default branch unless told head, and misses unpushed commits.
+# The subagent model is an alias, which follows new versions; a full model ID goes stale.
 filter='.hooks = $hooks[0] | .preferredNotifChannel = "notifications_disabled" | .cleanupPeriodDays = 60
-    | .worktree.baseRef = "head"
+    | .worktree.baseRef = "head" | .env.CLAUDE_CODE_SUBAGENT_MODEL = "sonnet"
     | .statusLine = {type: "command", command: "~/.local/bin/keep-status | bash ~/.claude/statusline-command.sh"}'
 
 [ -f "$settings" ] || echo '{}' > "$settings"
