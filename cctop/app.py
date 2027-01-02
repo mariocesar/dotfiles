@@ -1,3 +1,4 @@
+import re
 import sys
 from collections.abc import Iterable
 import contextlib
@@ -426,7 +427,7 @@ class Cctop(App):
             "o",
             "terminal",
             "Open terminal",
-            tooltip="go to a live session's window or tmux pane",
+            tooltip="go to a live session's window or tmux pane, or open one if it has none",
         ),
         Binding(
             "u",
@@ -474,7 +475,7 @@ class Cctop(App):
                 i = session.info if session else {}
                 mac = sys.platform == "darwin" and shutil.which("ghostty")
                 here = os.environ.get("TMUX") or os.environ.get("NIRI_SOCKET") or mac
-                return bool(here and i.get("live") and not i.get("host") and not i.get("unwatched"))
+                return bool(here and i.get("live") and not i.get("host"))
             case "follow":
                 return viewer.transcript is not None and viewer.feed.display
             case "mode":
@@ -735,7 +736,37 @@ class Cctop(App):
         rows = self.sessions
         return rows.items.get(rows.session_of[item.key]) if (item := rows.cursor) else None
 
-    def action_resume(self, where: str = "here") -> None:  # noqa: C901, PLR0912
+    def open_window(self, cwd: str, claude: list[str], title: str = "") -> bool:
+        """Runs a claude command in a new window of tmux or Ghostty; a notice says why it didn't."""
+        if not (os.environ.get("TMUX") or shutil.which("ghostty")):
+            self.notify("a new window needs tmux or ghostty", severity="warning")
+            return False
+        # a new window gets the environment of tmux or ghostty, not this one
+        if config := os.environ.get("CLAUDE_CONFIG_DIR"):
+            claude = ["env", f"CLAUDE_CONFIG_DIR={config}", *claude]
+        if os.environ.get("TMUX"):
+            # a window of it, which works over ssh too
+            window = ["tmux", "new-window", "-c", cwd, *claude]
+        elif sys.platform == "darwin":
+            path = f"PATH={os.environ.get('PATH', '')}"
+            window = ["osascript", "-e", GHOSTTY_WINDOW, cwd, shlex.join(claude), path]
+        else:
+            titled = [f"--title={title}"] if title else []
+            window = [
+                "ghostty",
+                "+new-window",
+                f"--working-directory={cwd}",
+                *titled,
+                "-e",
+                *claude,
+            ]
+        done = subprocess.run(window, capture_output=True, check=False, text=True)  # noqa: S603
+        if done.returncode:
+            error = done.stderr.strip() or f"{window[0]} opened no window"
+            self.notify(error, severity="error")
+        return not done.returncode
+
+    def action_resume(self, where: str = "here") -> None:
         item = self.cursor_session()
         if item is None:
             return
@@ -750,65 +781,66 @@ class Cctop(App):
         elif where == "here":
             self.looked_at(item)
             self.exit((cwd, info["sid"]))
-        elif not (os.environ.get("TMUX") or shutil.which("ghostty")):
-            self.notify("a new window needs tmux or ghostty", severity="warning")
         else:
             title = clip(safe(info["title"]).plain, 40)
             if where == "fresh":
                 args = ["--name", f"{title} (fresh)", briefing(item)]
             else:
                 args = ["--resume", info["sid"]]
-            claude = ["claude", *args]
-            # a new window gets the environment of tmux or ghostty, not this one
-            if config := os.environ.get("CLAUDE_CONFIG_DIR"):
-                claude = ["env", f"CLAUDE_CONFIG_DIR={config}", *claude]
-            if os.environ.get("TMUX"):
-                # a window of it, which works over ssh too
-                window = ["tmux", "new-window", "-c", cwd, *claude]
-            elif sys.platform == "darwin":
-                path = f"PATH={os.environ.get('PATH', '')}"
-                window = ["osascript", "-e", GHOSTTY_WINDOW, cwd, shlex.join(claude), path]
-            else:
-                window = ["ghostty", "+new-window", f"--working-directory={cwd}", "-e", *claude]
-            done = subprocess.run(window, capture_output=True, check=False, text=True)  # noqa: S603
-            if done.returncode:
-                error = done.stderr.strip() or f"{window[0]} opened no window"
-                self.notify(error, severity="error")
-                return
-            self.notify(
-                f"starting {title} fresh in a new window"
-                if where == "fresh"
-                else f"resuming {title} in a new window"
-            )
-            self.looked_at(item)
+            if self.open_window(cwd, ["claude", *args]):
+                self.notify(
+                    f"starting {title} fresh in a new window"
+                    if where == "fresh"
+                    else f"resuming {title} in a new window"
+                )
+                self.looked_at(item)
 
-    def action_terminal(self) -> None:  # noqa: C901, PLR0912
+    def action_terminal(self) -> None:  # noqa: C901, PLR0912, PLR0915
         item = self.cursor_session()
         if item is None:
             return
         info = item.info
-        # notify.sh records the niri window each session was last prompted from
-        record = RUNTIME / f"claude-window-{info.get('terminal') or info['sid']}"
-        tty = pane = ""
+        job, terminal = info.get("job"), info.get("terminal") or info["sid"]
+        here = info.get("live") and not info.get("host")
+        tty = pane = wid = gone = ""
         mac = sys.platform == "darwin" and shutil.which("ghostty")
-        if (os.environ.get("TMUX") or mac) and info.get("live") and not info.get("host"):
+        if here and (os.environ.get("TMUX") or mac):
             # the terminal the session's process sits on; ? or ?? when it has none
-            ps = ["ps", "-o", "tty=", "-p", str(info.get("pid"))]
-            tty = subprocess.run(ps, capture_output=True, check=False, text=True).stdout.strip()  # noqa: S603
+            ps = ["ps", "-o", "tty=,args=", "-p", str(info.get("pid"))]
+            shows = ""
+            if job:
+                # a job's process sits on no window's terminal: its `claude attach` does
+                ps, shows = ["ps", "-axo", "tty=,args="], rf".*\bclaude attach {re.escape(job)}$"
+            listed = subprocess.run(ps, capture_output=True, check=False, text=True).stdout  # noqa: S603
+            tty = found[1] if (found := re.search(rf"^\s*(\w\S*)\s{shows}", listed, re.M)) else ""
         if os.environ.get("TMUX") and tty:
             ls = ["tmux", "list-panes", "-a", "-F", "#{pane_tty} #{pane_id}"]
             panes = subprocess.run(ls, capture_output=True, check=False, text=True).stdout  # noqa: S603
             pane = dict(p.split() for p in panes.splitlines()).get(f"/dev/{tty}", "")
+        # notify.sh records the niri window each session was last prompted from
+        record = RUNTIME / f"claude-window-{terminal}"
+        # a job's own record may name the window it was forked in: the title o gave its window tells
+        titled = f" · {job}" if job and terminal == info["sid"] else ""
+        if here and not pane and os.environ.get("NIRI_SOCKET") and (titled or record.exists()):
+            out = subprocess.run(
+                ["niri", "msg", "--json", "windows"],  # noqa: S607
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            # a niri that fails lists nothing
+            for w in json.loads(out.stdout or "[]"):
+                if (
+                    (w["title"] or "").endswith(titled)
+                    if titled
+                    else w["id"] == int(record.read_text())
+                ):
+                    wid = str(w["id"])
+            gone = "niri did not answer" if out.returncode else "its window was closed"
         if not info.get("live"):
             self.notify("that session is not running", severity="warning")
         elif host := info.get("host"):
             self.notify(f"that session runs on {host}", severity="warning")
-        elif info.get("unwatched"):
-            job = info.get("job")
-            self.notify(
-                f"no terminal shows it: claude attach {job} opens it, claude stop {job} ends it",
-                severity="warning",
-            )
         elif pane:
             go = ["tmux", "switch-client", "-t", pane]
             done = subprocess.run(go, capture_output=True, check=False, text=True)  # noqa: S603
@@ -823,26 +855,21 @@ class Cctop(App):
                 self.notify("no Ghostty window shows that session", severity="warning")
             else:
                 self.looked_at(item)
-        elif not (os.environ.get("NIRI_SOCKET") and record.exists()):
-            self.notify("no window or tmux pane found for that session", severity="warning")
-        else:
-            wid = int(record.read_text())
-            out = subprocess.run(
-                ["niri", "msg", "--json", "windows"],  # noqa: S607
-                capture_output=True,
+        elif wid:
+            subprocess.run(  # noqa: S603
+                ["niri", "msg", "action", "focus-window", "--id", wid],  # noqa: S607
                 check=False,
-                text=True,
             )
-            # a niri that fails lists nothing
-            if any(w["id"] == wid for w in json.loads(out.stdout or "[]")):
-                subprocess.run(  # noqa: S603
-                    ["niri", "msg", "action", "focus-window", "--id", str(wid)],  # noqa: S607
-                    check=False,
-                )
+            self.looked_at(item)
+        elif job:
+            # a second attach only mirrors the first, so one that was not found does no harm
+            title = clip(safe(info["title"]).plain, 40)
+            cwd = info["cwd"] if Path(info["cwd"]).is_dir() else str(Path.home())
+            if self.open_window(cwd, ["claude", "attach", job], f"{title} · {job}"):
+                self.notify(f"attached to {title} in a new window")
                 self.looked_at(item)
-            else:
-                gone = "niri did not answer" if out.returncode else "its window was closed"
-                self.notify(gone, severity="warning")
+        else:
+            self.notify(gone or "no window or tmux pane found for that session", severity="warning")
 
     def action_keys(self) -> None:
         if self.screen.query("HelpPanel"):

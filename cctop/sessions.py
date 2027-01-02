@@ -215,8 +215,8 @@ def live_item(s: dict, *, host: str = "", viewer: str = "") -> Item:
     name = f"{host}:{name}" if host else name
     kind = str(s.get("kind") or "")
     waiting = str(s.get("waitingFor") or "")
-    # a background job nobody watches waits on no one until it is attached again
-    if s.get("unwatched") and status == "idle":
+    # a background job nobody watches waits on no one, but a fork was sent to do something
+    if s.get("unwatched") and status == "idle" and not own:
         status = "detached"
     base = CLAUDE_DIR / "projects" / re.sub(r"[^A-Za-z0-9]", "-", cwd) / sid
     key = f"S:{host}:{sid}" if host else f"S:{sid}"
@@ -253,10 +253,32 @@ def live_items(records: list[dict], *, host: str = "") -> list[Item]:
     ]
 
 
+def with_blocked(records: list[dict], jobs: list[dict]) -> list[dict]:
+    """The live records plus the blocked background jobs, whose process is stopped after an hour."""
+    running = {s["jobId"]: s for s in records if s.get("jobId")}
+    for job in jobs:
+        if job.get("state") != "blocked" or not job.get("sessionId"):
+            continue
+        s = running.get(job.get("daemonShort"))
+        if s is None:
+            s = {"jobId": job.get("daemonShort"), "kind": "bg", "status": "idle"}
+            # a job keeps its first id after its conversation moved on to another
+            s["sessionId"] = job.get("resumeSessionId") or job["sessionId"]
+            s |= {"cwd": job.get("cwd"), "name": job.get("name"), "unwatched": True}
+            for ours, theirs in (("startedAt", "createdAt"), ("statusUpdatedAt", "updatedAt")):
+                s[ours] = datetime.fromisoformat(job[theirs]).timestamp() * 1000
+            records.append(s)
+        # its own record says idle; once someone attached, it is their turn like any other
+        if s.get("unwatched") and s.get("status") == "idle":
+            s |= {"status": "waiting", "waitingFor": job.get("needs") or ""}
+    return records
+
+
 def live_records() -> list[dict]:
-    """This machine's session records whose claude process still runs."""
+    """This machine's records of the sessions whose claude process runs, or that left a question."""
     records = [read_json(f) for f in (CLAUDE_DIR / "sessions").glob("*.json")]
-    return [s for s in records if alive(s.get("pid")) and "sessionId" in s]
+    records = [s for s in records if alive(s.get("pid")) and "sessionId" in s]
+    return with_blocked(records, [read_json(f) for f in (CLAUDE_DIR / "jobs").glob("*/state.json")])
 
 
 # the last input each session's status line got, saved by keep-status
@@ -295,10 +317,12 @@ HOSTS_FILE = Path.home() / ".config/cctop/hosts"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")  # noqa: S108
 # Claude Code writes each shell command's output under here, by project and session; not $TMPDIR
 TASKS = Path(os.environ.get("CLAUDE_CODE_TMPDIR") or "/tmp") / f"claude-{os.getuid()}"  # noqa: S108
-# run by sh on the host; each session record is named after its claude pid
+# run by sh on the host; each session record is named after its claude pid, and a job's spans lines
 REMOTE_LIVE = (
     "for f in ~/.claude/sessions/*.json; do p=${f##*/};"
-    ' [ -f "$f" ] && kill -0 "${p%.json}" 2>/dev/null && { cat "$f"; echo; }; done; true'
+    ' [ -f "$f" ] && kill -0 "${p%.json}" 2>/dev/null && { cat "$f"; echo; }; done;'
+    """ for f in ~/.claude/jobs/*/state.json; do grep -q '"state": *"blocked"' "$f" 2>/dev/null"""
+    """ && { tr -d '\\n' <"$f"; echo; }; done; true"""
 )
 
 
@@ -333,7 +357,8 @@ def fetch_remote(host: str) -> list[dict] | None:
             continue
         if isinstance(rec, dict) and rec.get("sessionId"):
             records.append(rec)
-    return records
+    jobs = [r for r in records if "daemonShort" in r]
+    return with_blocked([r for r in records if "daemonShort" not in r], jobs)
 
 
 def scan_recent(live: set[str]) -> list[Item]:
@@ -418,11 +443,15 @@ def scan(  # noqa: C901, PLR0913
     live.sort(key=lambda i: i.info["started"])
     for item in live:
         status = item.info["status"]
-        # a status cctop does not know shows as itself and asks nothing
-        word, color, urgency, blink = ATTENTION.get(status, (status, "", 3, False))
         # a look since it stopped clears its ask; blocked never: it stalls until answered
         looked = status == "idle" and seen.get(item.info["sid"], 0) >= item.info["since"]
-        item.info.update(attention=word, color=color, urgency=urgency, blink=blink, seen=looked)
+        if looked and item.info["unwatched"]:
+            # a fork that had its look is one more background job nobody watches
+            status, looked = "detached", False
+        # a status cctop does not know shows as itself and asks nothing
+        word, color, urgency, blink = ATTENTION.get(status, (status, "", 3, False))
+        item.info.update(status=status, attention=word, color=color)
+        item.info.update(urgency=urgency, blink=blink, seen=looked)
     # counted before the filter, most urgent first
     asks: dict[str, int] = {}
     for item in sorted(live, key=lambda i: i.info["urgency"]):

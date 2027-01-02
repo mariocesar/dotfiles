@@ -9,10 +9,11 @@ the way, change it here instead of working around it.
   watch. No verb, no entry.
 - **State**: where a piece of work stands, in one word whatever it is said of,
   a session or what runs under one.
-  - *Blocked*: stalled on the owner, who answers.
+  - *Blocked*: stalled on the owner, who answers. A background session stays
+    blocked after its process is stopped, until it is answered or removed.
   - *Your turn*: it stopped, and the owner reviews.
   - *Detached*: it stopped in the background, where nobody watches, and asks
-    nothing.
+    nothing. A fork was sent to do something, so it is *your turn* until seen.
   - *Running*: in flight, and the owner watches, whether a record says so or
     cctop works it out.
   - *Silent*: running, with nothing written for a while.
