@@ -100,8 +100,6 @@ overview {
     }
 }
 
-spawn-at-startup "bash" "-c" "wl-paste --watch cliphist store &"
-
 // Native Slack huddles open as extra windows under the same app-id; see niri-float-popups.
 spawn-at-startup "sh" "-c" "exec $HOME/.local/bin/niri-float-popups slack"
 spawn-at-startup "sh" "-c" "exec $HOME/.local/bin/niri-dock-emulator-toolbar"
@@ -216,6 +214,7 @@ window-rule {
     match app-id=r#"^Emulator$"#   // Android emulator: keeps its aspect ratio, so a tile's size never settles
     match app-id=r#"^syncthingtray$"#
     match app-id=r#"^dev\.duxlabs\.calendar$"#
+    match app-id=r#"^dev\.duxlabs\.files$"#
     open-floating true
 }
 window-rule {
@@ -268,7 +267,7 @@ binds {
     // Own app-id means its own instance; keep it resident so it opens warm.
     Mod+Shift+Return hotkey-overlay-title="Open Floating Terminal" { spawn "ghostty" "--class=com.mitchellh.ghostty.floating" "--quit-after-last-window-closed=false"; }
     Mod+B hotkey-overlay-title="Open Browser" { spawn "browser"; }
-    Mod+E hotkey-overlay-title="Open Files" { spawn "sh" "-c" "exec $HOME/.local/bin/lightmode nautilus --new-window"; }
+    Mod+E hotkey-overlay-title="Open Files" { spawn "dfiles" "open" "--new-window"; }
     XF86Mail repeat=false hotkey-overlay-title="Bring Slack" { spawn "sh" "-c" "exec $HOME/.local/bin/niri-summon slack"; }
     // A process of its own: a single-instance ghostty would ignore this -e.
     XF86Calculator hotkey-overlay-title="Calculator" { spawn "ghostty" "--class=com.mitchellh.ghostty.calc" "--gtk-single-instance=false" "--window-width=84" "--window-height=40" "-e" "sh" "-c" "$HOME/.local/bin/qalc-cheatsheet; exec qalc"; }
@@ -472,5 +471,7 @@ include optional=true "dms/alttab.kdl"
 include optional=true "dms/outputs.kdl"
 include optional=true "dms/layout.kdl"
 include optional=true "dms/cursor.kdl"
+// A style picked in Settings > Animations wins over animations {} above.
+include optional=true "dms/animations.kdl"
 
 include "dms/windowrules.kdl"

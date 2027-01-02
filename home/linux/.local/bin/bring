@@ -6,10 +6,12 @@ name=${1:?usage: bring chrome|zen|files|code|spotify|chatgpt}
 # Chrome and Zen are found by their profile lock, which links to host-PID or ip:+PID,
 # so Playwright's own Chrome is left alone; the rest run one main process per user.
 lock=
+which=-o
 case $name in
     chrome) lock=$HOME/.config/google-chrome/SingletonLock; proc=chrome; set -- google-chrome-stable ;;
     zen) lock=$(ls -d "$HOME"/.config/zen/*/lock 2>/dev/null | head -n1); proc=zen-bin; set -- zen-browser ;;
-    files) proc=nautilus; set -- "$HOME/.local/bin/lightmode" nautilus --new-window ;;
+    # Its windows belong to a child of the daemon, and the daemon quits with it.
+    files) proc=dfiles; which=-n; set -- dfiles open --new-window ;;
     code) proc=code; set -- code ;;
     spotify) proc=spotify; set -- spotify-launcher ;;
     chatgpt) proc=ChatGPT; set -- chatgpt ;;
@@ -19,7 +21,7 @@ esac
 if [ -n "$lock" ]; then
     pid=$(readlink "$lock" 2>/dev/null | sed 's/.*[-+]//') || pid=
 else
-    pid=$(pgrep -o -x "$proc") || pid=
+    pid=$(pgrep "$which" -x "$proc") || pid=
 fi
 [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$proc" ] || pid=
 
@@ -51,7 +53,7 @@ if [ -n "$pid" ] && ! window_pids "$here" | grep -qx "$pid"; then
     # Like clicking their X: Zen dies on SIGTERM without saving its session.
     window_pids "$other" | grep -qx "$pid" && close_windows_in_other_session
     # Zen saves within a second of its last window closing. Still running 2s without a
-    # window means nothing left to save, like Nautilus lingering or Spotify in its tray.
+    # window means nothing left to save, like Dux Files lingering or Spotify in its tray.
     windowless=0
     for _ in $(seq 50); do
         kill -0 "$pid" 2>/dev/null || break

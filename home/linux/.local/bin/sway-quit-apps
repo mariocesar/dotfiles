@@ -18,7 +18,7 @@ for i in $(seq 50); do
     done
     [ -n "$alive" ] || exit 0
     # Zen saves within a second of closing. Still running at 2s without a window means
-    # nothing left to save, like Nautilus lingering or ChatGPT staying in the background,
+    # nothing left to save, like Dux Files lingering or ChatGPT staying in the background,
     # which would otherwise outlive the session and catch the next launch in niri.
     if [ "$i" -eq 10 ]; then
         windows=$(swaymsg -s "$sock" -t get_tree | jq '.. | .pid? // empty')

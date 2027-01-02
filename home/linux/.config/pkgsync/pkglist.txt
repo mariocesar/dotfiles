@@ -67,7 +67,8 @@ niri
 dux-shell
 matugen                 # DMS writes GTK, KDE, Ghostty and Firefox/Zen colours with it
 dux-gop                 # dgop CLI; replaces dgop-bin
-nautilus                # dock trash file manager in DMS settings
+dux-files               # dfiles, the file manager in mimeapps.list
+nautilus                # draws the file dialogs of xdg-desktop-portal-gnome
 sound-theme-freedesktop # useSystemSoundTheme in update-preferences
 power-profiles-daemon   # osdPowerProfileEnabled in update-preferences
 keyd                    # 40-keyd.sh copies /etc/keyd/default.conf and enables the service
