@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Check free space, the drives' own health, and logs nothing rotates.
+. "$(dirname "$0")/../../lib.sh"
+
+free-space() {
+    df -lP -x tmpfs -x devtmpfs -x efivarfs -x overlay | awk 'NR > 1 && $5 + 0 >= 85 {print $6, "is", $5, "full"}'
+}
+check free-space
+
+# UDisks reads the drive without root.
+drive-health() {
+    busctl --json=short call org.freedesktop.UDisks2 /org/freedesktop/UDisks2 \
+        org.freedesktop.DBus.ObjectManager GetManagedObjects | jq -r '
+        [.data[0] | to_entries[] | select(.value["org.freedesktop.UDisks2.NVMe.Controller"])
+            | {name: (.key | split("/") | last)} + (.value["org.freedesktop.UDisks2.NVMe.Controller"] | map_values(.data))]
+        | if length == 0 then error("UDisks lists no NVMe drive") else .[] end
+        | (select(.SmartCriticalWarning | length > 0) | "\(.name) warns: \(.SmartCriticalWarning | join(", "))"),
+          (select(.SmartTemperature > 343) | "\(.name) is at \(.SmartTemperature - 273)C")'
+}
+check drive-health
+
+for drive in /dev/nvme[0-9]n1; do
+    if [ -e "$drive" ]; then needs_root "$(basename "$drive")-counters" "sudo smartctl -A $drive, unsafe shutdowns and media errors should match memory"; fi
+done
+
+stale-logs() { find /var/log -maxdepth 1 -type f -mtime +90; }
+check stale-logs "nothing writes to them anymore, so they can be deleted"

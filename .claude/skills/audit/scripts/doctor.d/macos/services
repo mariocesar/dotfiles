@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Check launchd services, crash reports of the last 7 days, and agents whose program is gone.
+. "$(dirname "$0")/../../lib.sh"
+
+# Apple's own go last, and a running service keeps the status of its last exit.
+failed() {
+    launchctl list | awk -F'\t' 'NR > 1 && $1 == "-" && $2 != 0 {print ($3 ~ /^com\.apple\./), $3, "exited with", $2}' |
+        sort | cut -d' ' -f2-
+}
+check failed
+
+crash-reports() {
+    find ~/Library/Logs/DiagnosticReports -name '*.ips' -mtime -7 | awk -F/ '
+        {name = $NF; sub(/-[0-9][0-9][0-9][0-9]-[0-9].*/, "", name); n[name]++}
+        END {for (name in n) print name, "crashed", n[name], "times"}' | sort
+}
+check crash-reports
+needs_root system-crash-reports "sudo ls -lt /Library/Logs/DiagnosticReports | head"
+
+missing-programs() {
+    for plist in ~/Library/LaunchAgents/*.plist /Library/LaunchAgents/*.plist /Library/LaunchDaemons/*.plist; do
+        [ -r "$plist" ] || continue
+        # One of the two keys names the program.
+        program=$(plutil -extract Program raw "$plist" 2>/dev/null) ||
+            program=$(plutil -extract ProgramArguments.0 raw "$plist" 2>/dev/null) || program=''
+        case $program in
+            /*) [ -e "$program" ] || echo "$plist starts $program, which is gone" ;;
+        esac
+    done
+}
+check missing-programs "launchctl bootout gui/$(id -u) PLIST, then delete it"
+
+zombies() { ps -axo stat,pid,comm | awk '$1 ~ /^Z/ {print $3, "is a zombie, pid", $2}'; }
+check zombies

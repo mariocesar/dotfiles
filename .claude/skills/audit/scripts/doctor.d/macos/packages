@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Check Homebrew: its own doctor, missing dependencies, and what the Brewfile doesn't match.
+. "$(dirname "$0")/../../lib.sh"
+
+brew-doctor() {
+    # Exits 1 when it warns.
+    report=$(brew doctor 2>&1) || grep -q '^Warning:' <<<"$report"
+    sed -n 's/^Warning: //p' <<<"$report"
+}
+check brew-doctor "brew doctor explains each one"
+
+brew-missing() {
+    # Exits 1 when it lists some.
+    missing=$(brew missing 2>&1) || grep -q ': ' <<<"$missing"
+    printf '%s' "$missing"
+}
+check brew-missing "brew install the dependency"
+
+brewfile() { pkgsync -n | awk '/^\+/ {print substr($0, 2), "is not installed"} /^-/ {print substr($0, 2), "is not in the Brewfile"}'; }
+check brewfile "pkgsync installs; uninstall or list the others"

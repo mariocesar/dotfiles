@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Check the wired link, what the router hands out, the firewall and Tailscale.
+. "$(dirname "$0")/../../lib.sh"
+route=$(ip -j route show default | jq -r '.[0] // {} | "\(.dev // "") \(.gateway // "")"')
+dev=${route% *} gateway=${route#* }
+
+default-route() { [ -n "$dev" ] || echo "there is none"; }
+check default-route
+
+link() {
+    speed=$(cat "/sys/class/net/$dev/speed")
+    [ "$speed" -ge 1000 ] || echo "$dev runs at $speed Mb/s, a bad cable or port"
+    ip -s -j link show "$dev" | jq -r --arg dev "$dev" \
+        '.[0].stats64 | .rx.errors + .tx.errors | select(. > 0) | "\(.) errors on \($dev)"'
+}
+
+router-ping() {
+    # The fastest answer, since the other checks running at once slow the rest.
+    # It exits 1 when nothing answers.
+    { ping -c 10 -i 0.2 -q "$gateway" || [ $? -eq 1 ]; } | awk -F'[/ ]' '
+        /packet loss/ {for (i = 1; i <= NF; i++) if ($i ~ /%$/ && $i != "0%") print $i, "of pings lost"}
+        /^rtt/ {if ($7 >= 1) print $7, "ms at best, should be under 1"}'
+}
+
+wifi-radio() {
+    state=$(nmcli radio wifi)
+    [ "$state" = disabled ] || echo "$state while wired, and it shares 2.4 GHz with Bluetooth"
+}
+
+# The ISP's IPv6 route is about 2.5 times slower than IPv4.
+ipv6-off() {
+    ip -6 -j addr show dev "$dev" scope global | jq -r '.[].addr_info[]?.local // empty | . + ", but IPv6 is off on purpose"'
+}
+
+# Changes only when the lease renews, about every 12 h.
+router-dns() {
+    dns=$(nmcli -g DHCP4.OPTION device show "$dev" | tr '|' '\n' | awk -F' = ' '/domain_name_servers/ {print $2}')
+    case $dns in
+        45.90.28.*) ;;
+        *) echo "${dns:-nothing} instead of NextDNS, so the router may have lost its settings" ;;
+    esac
+}
+
+if [ -n "$dev" ] && [ ! -e "/sys/class/net/$dev/wireless" ]; then
+    check link
+    check router-ping
+    check wifi-radio "nmcli radio wifi off"
+    check ipv6-off "restore it from 99-local.conf and the NetworkManager profile"
+    check router-dns
+fi
+
+firewall() {
+    state=$(systemctl is-active ufw) || [ -n "$state" ]
+    [ "$state" = active ] || echo "ufw is $state"
+}
+check firewall "sudo ufw enable"
+
+# Both forms ask systemd-resolved, so the link changes no DNS server; Tailscale needs it for MagicDNS.
+resolv-conf() {
+    server=$(awk '/^nameserver/ {print $2}' /etc/resolv.conf)
+    [ -L /etc/resolv.conf ] || [ "$server" != 127.0.0.53 ] ||
+        echo "/etc/resolv.conf is a file, and should link to systemd-resolved's"
+}
+check resolv-conf "sudo ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf && sudo systemctl restart NetworkManager tailscaled"
+
+has tailscale || exit 0
+
+# "wired together incorrectly" is the resolv-conf check above.
+tailscale-health() { tailscale status --json | jq -r '.Health[]?'; }
+check tailscale-health
+
+tailscale-keys() {
+    tailscale status --json | jq -r '.Self, .Peer[]? | select(.KeyExpiry) | select((.KeyExpiry | fromdate) - now < 30 * 86400)
+        | "\(.HostName) leaves the tailnet on \(.KeyExpiry[0:10])"'
+}
+check tailscale-keys "tailscale up --force-reauth, on that machine"

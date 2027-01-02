@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Check for crashes, a panic left by the last boot, and updates that owe a restart.
+. "$(dirname "$0")/../../lib.sh"
+
+# Newest first: a boot right after another boot had no shutdown between them.
+crashes() {
+    last | awk '($1 == "reboot" || $1 == "shutdown") && ++n <= 20 {
+        if ($1 == "reboot" && newer ~ /^reboot/) {
+            sub(/^reboot +[^ ]+ +/, "", newer)
+            print "the boot of", newer, "followed no shutdown"
+        }
+        newer = $0
+    }'
+}
+check crashes
+
+panic() { nvram -p | awk 'tolower($1) ~ /panic/ {print $1, "is set in nvram"}'; }
+check panic
+
+pending-restart() {
+    softwareupdate --list 2>&1 | awk -F'[:,] *' '/Action: restart/ {print $2, "needs a restart"}'
+}
+check pending-restart "System Settings > General > Software Update"
+
+needs_root power-failures "sudo pmset -g log | grep -i failure"

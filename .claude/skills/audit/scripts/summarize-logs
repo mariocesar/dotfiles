@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Group the logs' warnings and errors into patterns, most frequent first: summarize-logs [WINDOW]
+# WINDOW is a number and m, h or d. Read-only. Each line is a count, when it was last seen, and the pattern.
+set -euo pipefail
+
+os=$(uname -s)
+if [ "$os" = Darwin ]; then window=${1:-3d}; else window=${1:-7d}; fi
+window=${window#-}
+[[ $window =~ ^[0-9]+[mhd]$ ]] || { echo "summarize-logs: '$window' is not a window like 7d, 12h or 30m" >&2; exit 2; }
+
+PATH=$PATH:~/.cargo/bin
+command -v logdrain >/dev/null || { echo "summarize-logs: needs logdrain (cargo install logdrain)" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# patterns LIMIT: reads {m, t} lines and says how much it left out.
+patterns() {
+    logdrain --key m --time-key t --masks ipv4,uuid,hex32 --format jsonl | jq -rs --argjson limit "$1" '
+        def ago: (now - . / 1000) / 3600 | if . < 1 then "<1h" elif . < 48 then "\(floor)h" else "\(. / 24 | floor)d" end;
+        sort_by(-.size)
+        | (.[:$limit][] | "\(.size)\t\(.eventLastSeen | ago)\t\(.template[0:170])"),
+          (.[$limit:] | select(length > 0) | "…\t\t\(length) more patterns, \(map(.size) | add) lines")'
+}
+
+if [ "$os" = Darwin ]; then
+    log show --last "$window" --style ndjson \
+        --predicate 'messageType == 16 OR messageType == 17' |
+        jq -c 'select(.eventMessage) | {
+            type: .messageType,
+            m: ((.processImagePath // "?" | split("/") | last) + ": " + (.eventMessage | tostring)),
+            # Like 2027-01-02 14:21:55.123456-0400, and jq ignores the offset.
+            t: (.timestamp | (.[0:19] | strptime("%Y-%m-%d %H:%M:%S") | mktime) as $local
+                | (.[-4:-2] | tonumber * 3600) + (.[-2:] | tonumber * 60) as $offset
+                | (if .[-5:-4] == "-" then $local + $offset else $local - $offset end) * 1000)}' >"$tmp/log"
+    jq -c 'select(.type == "Fault")' "$tmp/log" | patterns 25 >"$tmp/1 faults" &
+    jq -c 'select(.type == "Error")' "$tmp/log" | patterns 25 >"$tmp/2 errors" &
+else
+    oldest=$(journalctl --list-boots -o json -q | jq -r 'map(.first_entry) | min / 1000000 | strflocaltime("%F %H:%M")')
+    echo "# the journal starts on $oldest"
+
+    # The firewall logs one line per packet, and systemd names the unit in a field.
+    journalctl -p 4 --since "-$window" -o json --no-pager -q | jq -c '{
+        p: .PRIORITY,
+        m: ((.SYSLOG_IDENTIFIER // ._COMM // "?") + (.UNIT // .USER_UNIT // "" | if . == "" then . else " " + . end) + ": "
+            + (.MESSAGE | tostring | sub("\\[UFW BLOCK\\] IN=(?<in>\\S*) .*PROTO=(?<proto>\\S+)( SPT=\\d+ DPT=(?<port>\\d+))?.*"; "[UFW BLOCK] \(.in) \(.proto) port \(.port // "-")"))),
+        t: (.__REALTIME_TIMESTAMP | tonumber)}' >"$tmp/log"
+    # A kernel stack trace is dozens of lines that say nothing in a summary.
+    jq -c 'select(.p <= "3") | select(.m | test("^kernel: (\\s*$|[ ?]*[\\w.]+\\+0x|[A-Z0-9_]+: +[0-9a-f]{4}|CPU: |Tainted: |Hardware name: |Call Trace:| *</?TASK>|Code: )") | not)' "$tmp/log" |
+        patterns 25 >"$tmp/1 errors" &
+    jq -c 'select(.p == "4")' "$tmp/log" | patterns 25 >"$tmp/2 warnings" &
+
+    # niri, dms and autostarted apps write everything to stdout, at info level and in color.
+    journalctl --user -p 5..6 --since "-$window" -o json --no-pager -q | jq -c '
+        select(.MESSAGE | type == "string") | .MESSAGE |= gsub("\u001b\\[[0-9;]*m"; "")
+        | select(.MESSAGE | test("WARN|ERROR|panic|fail"; "i"))
+        | {m: ((._SYSTEMD_USER_UNIT // .SYSLOG_IDENTIFIER // "?") + ": " + .MESSAGE), t: (.__REALTIME_TIMESTAMP | tonumber)}' |
+        patterns 20 >"$tmp/3 problems that session services log as info" &
+
+    # What fills the journal is what shortens it.
+    journalctl --since "-$window" -o json --no-pager -q |
+        jq -r '._SYSTEMD_USER_UNIT // ._SYSTEMD_UNIT // .SYSLOG_IDENTIFIER // "?"' |
+        sort | uniq -c | sort -rn | awk 'NR <= 5 {print $1 "\t\t" $2}' >"$tmp/4 lines by unit" &
+fi
+for job in $(jobs -p); do wait "$job"; done
+
+for section in "$tmp"/[0-9]*; do
+    name=$(basename "$section")
+    printf '\n# %s\n' "${name#* }"
+    cat "$section"
+done

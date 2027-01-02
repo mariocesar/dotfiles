@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Check for work that exists only on this machine, and for notes Syncthing could not merge.
+. "$(dirname "$0")/../../lib.sh"
+repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+PATH=$PATH:$repo/home/common/.local/bin
+
+unpushed() {
+    git unpushed ~/Projects ~/.dotfiles | awk '
+        NR > 1 {repos++; commits += $1; gone += $2; files += $3; stashes += $4; if ($5 == "none") no_remote++}
+        END {if (repos) printf "%d repositories: %d with no remote, %d unpushed commits, %d changed files, %d stashes; %d commits on deleted branches, usually merged\n",
+            repos, no_remote, commits, files, stashes, gone}'
+}
+check unpushed "review them: git unpushed ~/Projects ~/.dotfiles"
+
+# The journals are private, so they are not looked at.
+sync-conflicts() {
+    find ~/.notes -name journal -prune -o -name '*.sync-conflict-*' ! -name 'JOURNAL*' -print
+}
+if [ -d ~/.notes ]; then check sync-conflicts; fi

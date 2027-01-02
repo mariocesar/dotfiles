@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Check protections, battery, heat and free space.
+. "$(dirname "$0")/../../lib.sh"
+PATH=$PATH:/usr/libexec/ApplicationFirewall
+
+firewall() {
+    state=$(socketfilterfw --getglobalstate)
+    case $state in *"State = 0"*) echo "it is off" ;; *State*) ;; *) echo "$state" >&2; return 1 ;; esac
+}
+check firewall "System Settings > Network > Firewall"
+
+gatekeeper() {
+    state=$(spctl --status 2>&1) || [ -n "$state" ]
+    [ "$state" = "assessments enabled" ] || echo "$state"
+}
+check gatekeeper "System Settings > Privacy & Security"
+
+spotlight() {
+    state=$(mdutil -s / 2>&1)
+    grep -q 'Indexing enabled' <<<"$state" || awk 'END {$1 = $1; print}' <<<"$state"
+}
+check spotlight "sudo mdutil -i on /"
+
+battery() {
+    system_profiler SPPowerDataType | awk -F': ' '/ Condition:/ && $2 != "Normal" {print "its condition is", $2}'
+}
+check battery
+
+heat() {
+    pmset -g therm | awk '/warning level/ && !/No / {print} /CPU_Speed_Limit/ && $NF < 100 {print "the CPU is held to", $NF "%"}'
+}
+check heat
+
+free-space() { df -lP / /System/Volumes/Data | awk 'NR > 1 && $5 + 0 >= 85 {print $6, "is", $5, "full"}'; }
+check free-space
+
+needs_root login-background-items "sudo sfltool dumpbtm"

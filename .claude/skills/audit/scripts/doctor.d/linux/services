@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Check services over the last 7 days: failed, looping, crashing, killed, or replaceable by a user.
+. "$(dirname "$0")/../../lib.sh"
+
+journal-window() {
+    journalctl --list-boots -o json -q | jq -r 'map(.first_entry) | min / 1000000 | select(now - . < 7 * 86400)
+        | strflocaltime("it starts on %F %H:%M, so the checks below saw less than 7 days")'
+}
+check journal-window "raise SystemMaxUse, which CachyOS caps at 50M"
+
+failed() {
+    systemctl --failed --plain --no-legend | awk '{print $1}'
+    systemctl --user --failed --plain --no-legend | awk '{print $1, "(user)"}'
+}
+check failed
+
+# A unit that restarts forever never counts as failed.
+restart-loops() {
+    journalctl -t systemd --since -7d -q --no-pager -o short-iso | awk '
+        /restart counter is at/ {
+            for (i = 1; i <= NF; i++) if ($i ~ /\.service:$/) unit = substr($i, 1, length($i) - 1)
+            n[unit]++; last[unit] = substr($1, 1, 16)
+        }
+        END {for (unit in n) if (n[unit] > 10) print unit, "restarted", n[unit], "times, last", last[unit]}' | sort
+}
+check restart-loops
+
+idle-timers() {
+    for scope in --system --user; do
+        systemctl $scope list-timers --all -o json |
+            jq -r '.[] | select((.last // 0) == 0 and (.next // 0) == 0) | .unit + " never ran and is not scheduled"'
+    done
+}
+check idle-timers
+
+coredumps() {
+    dumps=$(coredumpctl list --since -7d --json=short 2>&1) || [ "$dumps" = "No coredumps found." ]
+    if [ "$dumps" != "No coredumps found." ]; then
+        jq -r 'group_by(.exe)[] | "\(.[0].exe | split("/") | last) crashed \(length) times, last "
+            + (map(.time) | max / 1000000 | strflocaltime("%FT%H:%M"))' <<<"$dumps"
+    fi
+}
+check coredumps
+
+# CONSTRAINT_MEMCG is a group at its own limit, such as a capped test; gather-facts counts those.
+out-of-memory() {
+    journalctl _TRANSPORT=kernel --since -7d -q --no-pager -o short-iso | awk '
+        /oom-kill:constraint=CONSTRAINT_NONE/ {
+            match($0, /task=[^,]*/)
+            print "the whole machine ran out at", substr($1, 1, 16) ", killed", substr($0, RSTART + 5, RLENGTH - 5)
+        }'
+}
+check out-of-memory
+
+root-programs() {
+    systemctl list-units --type=service --state=active --plain --no-legend | awk '{print $1}' |
+        xargs systemctl show -p User -p ExecStart | awk -v RS= '!/(^|\n)User=[^\n]/' |
+        grep -oP 'path=\K/[^ ;]+' | sort -u | while read -r path; do
+        owner=$(stat -Lc %U "$path")
+        if [ "$owner" != root ]; then
+            echo "$path runs as root, and $owner can replace it"
+        elif ! pacman -Qqo "$path" >/dev/null 2>&1; then
+            echo "$path runs as root, and no package owns it"
+        fi
+    done
+}
+if has pacman; then check root-programs; fi

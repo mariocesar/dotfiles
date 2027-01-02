@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Check Neovim: checkhealth, startup time, plugins against the lockfile, leftovers.
+. "$(dirname "$0")/../../lib.sh"
+has nvim || exit 0
+
+# checkhealth is async: write the buffer once it has not grown for 3 s.
+health() {
+    nvim --headless -c checkhealth -c 'lua local n, t = -1, vim.uv.now()
+        vim.wait(45000, function()
+            local c = vim.api.nvim_buf_line_count(0)
+            if c ~= n then n, t = c, vim.uv.now() end
+            return c > 10 and vim.uv.now() - t > 3000
+        end, 200)' -c "w! $tmp/health.txt" -c 'qa!' >/dev/null 2>&1
+    # Both are expected: it is a nightly build, and there is no terminal here.
+    awk '/^- (❌|⚠️)/ && !/Build is outdated|Graphics protocol/ {sub(/^- /, ""); print}' "$tmp/health.txt"
+}
+check health
+
+startup() {
+    for run in 1 2 3; do nvim --headless --startuptime "$tmp/start$run" +qa >/dev/null 2>&1; done
+    ms=$(awk '/NVIM STARTED/ {print int($1)}' "$tmp"/start? | sort -n | sed -n 2p)
+    [ "$ms" -le 100 ] || echo "$ms ms, should be under 100; slowest:" \
+        "$(awk '/sourcing|require/ {print $2, $NF}' "$tmp/start1" | sort -rn | sed -n 1,3p | joined)"
+}
+check startup
+
+lockfile() {
+    lock=~/.config/nvim/lazy-lock.json plugins=~/.local/share/nvim/lazy
+    jq -r 'to_entries[] | "\(.key) \(.value.commit)"' "$lock" | while read -r name commit; do
+        head=$(git -C "$plugins/$name" rev-parse HEAD 2>/dev/null || echo missing)
+        [ "$head" = "$commit" ] || echo "$name is ${head:0:8}, locked at ${commit:0:8}"
+    done
+    ls "$plugins" | jq -Rr --slurpfile lock "$lock" 'select(in($lock[0]) | not) + " is not in the lockfile"'
+}
+check lockfile ":Lazy restore, and :Lazy clean for the ones not in the lockfile"
+
+log-size() { find ~/.local/state/nvim -name '*.log' -size +50M; }
+check log-size "delete it, Neovim writes a new one"
+
+# Mason's registry maps each package to its server.
+mason-leftovers() {
+    mason=~/.local/share/nvim/mason
+    servers=$(awk '/^local servers/,/^}/ {print} /table.insert\(servers/ {print}' ~/.config/nvim/lua/mariocesar/lsp.lua |
+        grep -o "'[a-z_]*'" | tr -d "'")
+    installed=$(ls $mason/packages)
+    jq -r --arg servers "$servers" --arg installed "$installed" '
+        ($servers | split("\n")) as $servers | ($installed | split("\n")) as $installed
+        | .[] | select(.name | IN($installed[])) | select(.neovim.lspconfig // .name | IN($servers[]) | not)
+        | .name + " has no server in lsp.lua"
+    ' $mason/registries/github/mason-org/mason-registry/registry.json
+}
+check mason-leftovers ":MasonUninstall NAME"

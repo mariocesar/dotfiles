@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Check for crashes in the last 7 days and for a reboot owed.
+. "$(dirname "$0")/../../lib.sh"
+
+# logrotate splits wtmp, and a crashed boot may already be gone from the journal.
+crashes() {
+    for log in /var/log/wtmp.1 /var/log/wtmp; do
+        if [ -e "$log" ]; then last --since -7days -f "$log" reboot; fi
+    done | awk '/ crash / {print "the boot of", $5, $6, $7, $8, "ended without a shutdown"}'
+}
+check crashes
+
+has pacman || exit 0
+
+running-kernel() {
+    installed=$(pacman -Qql linux-cachyos | awk -F/ '/vmlinuz$/ {print $5}')
+    [ "$(uname -r)" = "$installed" ] || echo "running $(uname -r), installed $installed"
+}
+check running-kernel "reboot"
+
+running-nvidia() {
+    loaded=$(awk 'NR == 1 {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9.]+$/) print $i}' /proc/driver/nvidia/version)
+    installed=$(pacman -Q nvidia-utils | awk '{sub(/-[^-]*$/, "", $2); print $2}')
+    [ "$loaded" = "$installed" ] || echo "loaded $loaded, installed $installed"
+}
+if [ -e /proc/driver/nvidia/version ]; then check running-nvidia "reboot"; fi

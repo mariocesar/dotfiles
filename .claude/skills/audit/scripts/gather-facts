@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Print the facts that have no right answer and need judgment, one per line: gather-facts
+# Read-only. A fact that could not be read says so.
+. "$(dirname "$0")/lib.sh"
+
+gb() { awk -v min="$1" '$1 >= min * 1048576 {size = $1 / 1048576; $1 = ""; printf "%.1fG%s\n", size, $0}'; }
+
+# Folders that grow by themselves. du exits 1 for the ones it cannot read.
+folders() {
+    { du -sk ~/.cache/* ~/.local/share/* ~/.claude/* ~/.npm ~/.pnpm-store ~/.cargo/registry ~/go/pkg/mod "$@" 2>/dev/null || true; } |
+        sort -rn | gb 1 | sed "s|$HOME|~|"
+}
+
+case $(uname -s) in
+Linux)
+    facts='boot memory heat updates listening published capped-kills disks docker-disk space'
+
+    boot() {
+        systemd-analyze | awk '/^Startup finished/ {print $NF, "in all"}'
+        systemd-analyze blame | awk '/\.service$/ && ++n <= 3 {print $NF, $(NF - 1)}'
+    }
+    memory() {
+        free -h | awk '/^Mem/ {print $3, "of", $2, "used"} /^Swap/ {print "swap", $3}'
+        # Ghostty's io_uring waits inflate io pressure.
+        for what in cpu memory io; do awk -v what=$what '/^some/ {sub("avg300=", "", $4); print what, "pressure", $4 "%"}' /proc/pressure/$what; done
+    }
+    heat() {
+        sensors -j 2>/dev/null | jq -r '[to_entries[] | .key as $chip | .value | to_entries[] | select(.value | type == "object")
+            | .key as $name | .value | to_entries[] | select(.key | test("^temp.*_input$")) | {c: .value, name: "\($chip) \($name)"}]
+            | sort_by(-.c)[:3][] | "\(.c | round)C \(.name)"'
+    }
+    updates() {
+        # checkupdates exits 2 and yay exits 1 when there are none.
+        repo=$(checkupdates) || [ $? -eq 2 ]
+        aur=$(yay -Qua) || [ -z "$aur" ]
+        echo "$(grep -c . <<<"$repo" || true) from the repos"
+        echo "$(grep -c . <<<"$aur" || true) from the AUR"
+    }
+    listening() {
+        ss -tulpnH | awk '
+            {n = split($5, a, ":"); port = a[n]; host = substr($5, 1, length($5) - length(port) - 1)}
+            host ~ /^(127\.|\[::1\]|\[::ffff:127\.|239\.|224\.|\[ff)/ || host ~ /%lo$/ {next}
+            {name = "unnamed"; if (match($0, /\(\("[^"]+/)) name = substr($0, RSTART + 3, RLENGTH - 3)
+             if (!seen[name, $1, port]++) ports[name] = ports[name] " " $1 "/" port}
+            END {for (name in ports) {if (split(ports[name], p, " ") > 6) ports[name] = " " p[1] " " p[2] " and " length(p) - 2 " more"; print name ports[name]}}' | sort
+    }
+    # Docker's published ports go around the firewall.
+    published() {
+        docker ps --format '{{.Names}} {{.Ports}}' | grep -E '0\.0\.0\.0|\[::\]' | sed -E 's/ .*0\.0\.0\.0:([0-9]+).*/ \1/' || [ ${PIPESTATUS[0]} -eq 0 ]
+    }
+    capped-kills() {
+        journalctl _TRANSPORT=kernel --since -7d -q --no-pager -o cat | awk '
+            /oom-kill:constraint=CONSTRAINT_MEMCG/ {match($0, /task=[^,]*/); n[substr($0, RSTART + 5, RLENGTH - 5)]++}
+            END {for (name in n) print n[name], name}'
+    }
+    disks() { df -lhP -x tmpfs -x devtmpfs -x efivarfs -x overlay | awk 'NR > 1 {print $6, $5, "used,", $4, "free"}'; }
+    docker-disk() { docker system df --format '{{.Type}} {{.Size}}, reclaimable {{.Reclaimable}}'; }
+    space() { folders /var/cache/pacman/pkg /var/lib/systemd/coredump; }
+    ;;
+Darwin)
+    facts='battery memory updates listening disks docker-disk homebrew-disk space app-data project-builds big-files installers login-items snapshots receipts'
+
+    battery() {
+        pmset -g batt | awk -F'\t' 'NR == 2 {print $2}'
+        system_profiler SPPowerDataType | awk -F': ' '/Cycle Count|Maximum Capacity/ {gsub(/^ +/, "", $1); print $1, $2}'
+    }
+    memory() {
+        memory_pressure | tail -n 1
+        sysctl -n vm.swapusage
+    }
+    updates() {
+        echo "$(brew outdated --quiet | wc -l | tr -d ' ') from Homebrew"
+        softwareupdate --list 2>&1 | awk -F'[:,] *' '/Title:/ {print $2}'
+    }
+    # rapportd, ControlCe and AirPlay listening everywhere is how macOS ships.
+    listening() {
+        lsof -iTCP -sTCP:LISTEN -n -P | awk 'NR > 1 && $9 !~ /^(127\.|\[::1\])/ && !seen[$1, $9]++ {ports[$1] = ports[$1] " " $9}
+            END {for (name in ports) print name ports[name]}' | sort
+    }
+    disks() { df -hP / /System/Volumes/Data | awk 'NR > 1 {print $6, $5, "used,", $4, "free"}'; }
+    docker-disk() {
+        if docker info >/dev/null 2>&1; then docker system df --format '{{.Type}} {{.Size}}, reclaimable {{.Reclaimable}}'; fi
+    }
+    homebrew-disk() { brew cleanup -s --dry-run | sed -n 's/^==> //; s/This operation would free approximately/cleanup frees/p'; }
+    space() {
+        folders ~/Library/Caches/* ~/Library/Logs ~/.Trash ~/Library/Developer/Xcode/DerivedData \
+            ~/Library/Developer/CoreSimulator ~/Library/Application\ Support/MobileSync/Backup
+    }
+    # The ones with no app in /Applications are leftovers.
+    app-data() {
+        { du -sk ~/Library/Application\ Support/* ~/Library/Containers/* 2>/dev/null || true; } | sort -rn | gb 1 | sed "s|$HOME|~|"
+    }
+    project-builds() {
+        find ~/Projects -maxdepth 4 -type d \( -name node_modules -o -name target -o -name dist \) -prune -exec du -sk {} + |
+            sort -rn | gb 1 | sed "s|$HOME|~|"
+    }
+    big-files() { mdfind 'kMDItemFSSize > 1073741824' -onlyin ~ | sed "s|$HOME|~|"; }
+    installers() { find ~/Downloads \( -name '*.dmg' -o -name '*.pkg' \) -mtime +30 | sed "s|$HOME|~|"; }
+    login-items() { osascript -e 'tell application "System Events" to get the name of every login item'; }
+    snapshots() { tmutil listlocalsnapshots / | sed 1d; }
+    receipts() { pkgutil --pkgs | grep -v '^com\.apple\.' || [ ${PIPESTATUS[0]} -eq 0 ]; }
+    ;;
+esac
+
+for name in $facts; do
+    { "$name" >"$tmp/$name" 2>"$tmp/$name.err" </dev/null & wait $! || echo "could not read: $(tail -n 1 "$tmp/$name.err")" >>"$tmp/$name"; } &
+done
+wait
+for name in $facts; do printf '%s\t%s\n' "$name" "$([ -s "$tmp/$name" ] && joined <"$tmp/$name" || echo none)"; done

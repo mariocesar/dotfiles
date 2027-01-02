@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Check the Claude Code setup: install, settings, MCP servers, status line, memory, disk.
+. "$(dirname "$0")/../../lib.sh"
+repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$repo"
+settings=~/.claude/settings.json
+
+# The same file twice on PATH is fine.
+one-binary() {
+    type -aP claude | while read -r path; do readlink -f "$path"; done | sort -u >"$tmp/binaries"
+    [ "$(wc -l <"$tmp/binaries")" -eq 1 ] || cat "$tmp/binaries"
+}
+check one-binary
+
+valid-settings() { jq empty "$settings" 2>&1 || true; }
+check valid-settings
+
+hooks() {
+    jq -r --slurpfile hooks ~/.claude/hooks.json \
+        'select(.hooks != $hooks[0]) | "settings.json differs from the repo'\''s hooks.json"' "$settings"
+}
+check hooks "python3.13 install.py"
+
+model-alias() {
+    jq -r '[.model, .env.CLAUDE_CODE_SUBAGENT_MODEL][] | select(. != null and startswith("claude-"))
+        | . + " is pinned, so it goes stale"' "$settings"
+}
+check model-alias "use the alias: opus, sonnet or haiku"
+
+permissions() {
+    jq -r '.permissions.allow // [] | (group_by(.)[] | select(length > 1) | .[0] + " is listed twice"),
+        (.[] | select(test("^Bash(\\((:?\\*)\\))?$")) | . + " allows every command")' "$settings"
+}
+check permissions
+
+# Runs on every redraw; the median of three.
+status-line() {
+    line=$(jq -r '.statusLine.command // "true"' "$settings")
+    TIMEFORMAT=%3R
+    for _ in 1 2 3; do { time sh -c "$line" <<<'{}' >/dev/null 2>&1; } 2>&1; done |
+        sort -n | awk 'NR == 2 && $1 > 0.1 {print $1 * 1000, "ms, should be under 100"}'
+}
+check status-line
+
+# notify.sh keeps one `notify-send --wait` per live session.
+notification-waiters() {
+    # Exits 1 when there are none.
+    waiting=$({ pgrep -x notify-send || [ $? -eq 1 ]; } | wc -l)
+    sessions=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'claude-notification-*.pid' | wc -l)
+    [ "$waiting" -le "$sessions" ] || echo "$waiting waiting for $sessions sessions, notify.sh leaks them"
+}
+if has notify-send; then check notification-waiters; fi
+
+instructions-size() {
+    wc -l ~/.claude/CLAUDE.md AGENTS.md |
+        awk '$2 != "total" && $1 > 200 {print $2, "has", $1, "lines and loads in every session; what belongs in a skill can move"}'
+}
+check instructions-size
+
+memory-links() {
+    for index in ~/.claude/projects/*/memory/MEMORY.md; do
+        [ -e "$index" ] || continue
+        awk 'match($0, /\]\([^)]+\.md\)/) {print substr($0, RSTART + 2, RLENGTH - 3)}' "$index" | while read -r file; do
+            [ -e "$(dirname "$index")/$file" ] || echo "$index points at $file, which is missing"
+        done
+    done
+}
+check memory-links
+
+transcript-cleanup() {
+    days=$(jq '.cleanupPeriodDays // 30' "$settings")
+    find ~/.claude/projects -name '*.jsonl' -mtime +"$days" |
+        awk -v days="$days" 'END {if (NR) print NR, "transcripts older than", days, "days, so cleanup is not running"}'
+}
+check transcript-cleanup
+
+state-size() { du -k ~/.claude.json | awk '$1 > 1024 {print $2, "is", $1, "KB, over 1 MB slows startup"}'; }
+check state-size
+
+# Asks each server over the network. A dead one still loads its instructions in every session.
+mcp-servers() { claude mcp list | awk -F': ' '/✘|Needs authentication/ {print $1, substr($0, index($0, " - ") + 3)}'; }
+check mcp-servers "claude mcp remove NAME, or /mcp to sign in"

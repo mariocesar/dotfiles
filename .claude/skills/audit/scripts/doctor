@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run every check with a right answer for this OS, or only the parts named: doctor [PART…]
+# Read-only. Prints what is bad, what could not be checked, then the names of what passed.
+set -euo pipefail
+
+case $(uname -s) in
+    Linux) os=linux ;;
+    Darwin) os=macos ;;
+    *) echo "doctor: no checks for $(uname -s)" >&2; exit 1 ;;
+esac
+cd "$(dirname "$0")/doctor.d"
+
+if [ $# -eq 0 ]; then
+    parts=$(ls -d common/* $os/*)
+else
+    parts=$(for name; do ls -d {common,$os}/"$name" 2>/dev/null || true; done)
+    [ -n "$parts" ] || { echo "doctor: no such part, there is: $(ls common $os | grep -v : | xargs)" >&2; exit 2; }
+fi
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+trap 'exit 130' INT
+
+# macOS has it only through coreutils
+timeout=$(command -v timeout || command -v gtimeout || true)
+
+run_part() {
+    local name=${1#*/} rc=0
+    ${timeout:+"$timeout" 60} "$1" >"$out/$name.raw" 2>"$out/$name.err" </dev/null || rc=$?
+    case $rc in
+        0) ;;
+        124) printf 'unknown\trest\tstopped after 60 s, the checks after the last one printed did not run\n' ;;
+        *) printf 'unknown\trest\tstopped with exit %s, the checks after the last one printed did not run: %s\n' \
+            "$rc" "$(tail -n 2 "$out/$name.err" | paste -sd ' ' -)" ;;
+    esac >>"$out/$name.raw"
+    awk -F'\t' -v OFS='\t' -v part="$name" '{$2 = part "/" $2; print}' "$out/$name.raw" >"$out/$name.tsv"
+}
+for part in $parts; do run_part "$part" & done
+wait
+
+cat "$out"/*.tsv | awk -F'\t' '
+    $1 == "bad" {bad = bad $0 "\n"}
+    $1 == "unknown" {unknown = unknown $0 "\n"}
+    $1 == "ok" {ok = ok " " $2}
+    END {printf "%s%s", bad, unknown; if (ok) print "ok\t" substr(ok, 2)}'

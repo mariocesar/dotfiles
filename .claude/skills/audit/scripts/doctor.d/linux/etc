@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Check that the files install.py copies to /etc still match the repo.
+. "$(dirname "$0")/../../lib.sh"
+repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$repo"
+paths=$(grep -ohE '/etc/[A-Za-z0-9_./@-]+' postinstall/linux/*.sh | sort -u)
+
+copies() {
+    find home/linux/.config -type f -exec sha256sum {} + | cut -c1-64 >"$tmp/sums"
+    for path in $paths; do
+        if [ -r "$path" ]; then
+            sum=$(sha256sum "$path" | cut -c1-64)
+            grep -qx "$sum" "$tmp/sums" || echo "$path differs from the repo"
+        elif [ -x "$(dirname "$path")" ] && [ ! -e "$path" ]; then
+            echo "$path is missing"
+        fi
+    done
+}
+check copies "python3.13 install.py"
+
+# Only root can look inside some directories.
+for path in $paths; do
+    if [ ! -r "$path" ] && { [ -e "$path" ] || [ ! -x "$(dirname "$path")" ]; }; then
+        source=$(find home/linux/.config -type f -name "$(basename "$path")" | sed -n 1p)
+        needs_root "$(basename "$path")" "sudo cmp $path $repo/$source"
+    fi
+done
