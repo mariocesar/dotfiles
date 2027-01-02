@@ -6,7 +6,7 @@ journal-window() {
     journalctl --list-boots -o json -q | jq -r 'map(.first_entry) | min / 1000000 | select(now - . < 7 * 86400)
         | strflocaltime("it starts on %F %H:%M, so the checks below saw less than 7 days")'
 }
-check journal-window "raise SystemMaxUse, which CachyOS caps at 50M"
+check journal-window "raise SystemMaxUse in home/linux/.config/systemd/journald.conf.d/99-local.conf, or wait if it was just raised"
 
 failed() {
     systemctl --failed --plain --no-legend | awk '{print $1}'
