@@ -5,7 +5,9 @@ from rich.text import Text
 from textual._widget_navigation import find_next_enabled_no_wrap
 from textual.binding import Binding
 from textual.content import Content
+from textual.events import Click
 from textual.geometry import Region
+from textual.message import Message
 from textual.reactive import reactive
 from textual.strip import Strip
 from textual.visual import Visual
@@ -54,11 +56,18 @@ def above(items: list[Item], key: str) -> list[Item] | None:
     return None
 
 
+class Entered(Message):
+    """The owner goes into the panel of the session under the cursor."""
+
+
 class SessionList(Rows):
     """The sessions as rows, a live one as a two-line card."""
 
     # it reaches into OptionList's private names: check it again before changing Textual's pin
-    BINDINGS = [Binding("space", "fold", "Fold", show=False)]
+    BINDINGS = [
+        Binding("space", "fold", "Fold", show=False),
+        Binding("enter", "enter", "Open", tooltip="go into the selected session's panel"),
+    ]
     # not the whole panel on each move: the watchers redraw the rows it touches
     highlighted = reactive(None, repaint=False)
     _mouse_hovering_over = reactive(None, repaint=False)
@@ -106,6 +115,16 @@ class SessionList(Rows):
 
     def action_cursor_up(self) -> None:
         self.step(-1)
+
+    def action_enter(self) -> None:
+        self.action_select()
+        self.post_message(Entered())
+
+    def on_click(self, event: Click) -> None:
+        # the second counts for the row of the first, which moves once it is seen
+        if event.chain > 1:
+            event.prevent_default()
+            self.post_message(Entered())
 
     def action_fold(self) -> None:
         item = self.cursor

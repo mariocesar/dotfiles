@@ -1,5 +1,7 @@
 import re
+from bisect import bisect_right
 import io
+from itertools import accumulate
 import json
 import mmap
 import os
@@ -24,7 +26,7 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from .context import page
-from .records import ODD, age, clip, mtime, read_text, tilde
+from .records import ODD, age, clip, mtime, read_text
 from .render import safe
 from .sessions import Item
 
@@ -34,6 +36,45 @@ AUTOMEM = (b'"path":"', b'","type":"AutoMem"')
 # an index line: its title, the file it links, and the hook a session reads
 INDEX_LINE = re.compile(r"\s*(?:[-*+] )?\[(.+?)\]\(([^)]+)\)(.*)")
 MEMORY_TYPE = re.compile(r"^\s*type:\s*(\S+)", re.MULTILINE)
+
+
+FIND_KEYS = [
+    Binding("slash", "search", "Search", tooltip="find in this text; a capital matches case"),
+    Binding("n", "next(1)", "Next", tooltip="the next match"),
+    Binding("N", "next(-1)", "Previous", tooltip="the match before"),
+]
+
+
+def matches(lines: list[str], width: int, term: str) -> list[list[tuple[int, int, int]]]:
+    """Each place a text is in drawn lines: its line and cells, in parts when a wrap splits it."""
+    if not term:
+        return []
+    words = [line.strip() for line in lines]
+    # a line that fills the width may go on in the next one, in the middle of a word
+    ends = ["\n" if cell_len(line.rstrip()) >= width else " " for line in lines]
+    starts = list(accumulate((len(w) + 1 for w in words), initial=0))
+    pattern = r"\n?".join(r"[ \n]" if c == " " else re.escape(c) for c in term)
+    case = 0 if term != term.lower() else re.IGNORECASE
+    found = []
+    for m in re.finditer(
+        pattern, "".join(w + end for w, end in zip(words, ends, strict=True)), case
+    ):
+        parts, y = [], bisect_right(starts, m.start()) - 1
+        while starts[y] < m.end():
+            line, most = lines[y], len(words[y]) + 1
+            lead = len(line) - len(line.lstrip())
+            a, b = (lead + min(max(at - starts[y], 0), most) for at in m.span())
+            parts.append((y, cell_len(line[:a]), cell_len(line[:b])))
+            y += 1
+        found.append(parts)
+    return found
+
+
+def marked(strip: Strip, start: int, end: int, *, now: bool) -> Strip:
+    """A line with what was found in it marked, the match the keys are on more than the others."""
+    style = Style.parse("black on yellow" if now else "underline yellow")
+    hit = [Segment(t, (st or Style()) + style) for t, st, _ in strip.crop(start, end)]
+    return Strip.join([strip.crop(0, start), Strip(hit), strip.crop(end)])
 
 
 class Rows(OptionList):
@@ -54,6 +95,10 @@ class Rows(OptionList):
         return Strip(lit, strip.cell_length)
 
 
+class FrameChanged(Message):
+    """What the panel's border says of a page or of the feed is no longer so."""
+
+
 class SearchAsked(Message):
     """A page wants a text to look for."""
 
@@ -70,10 +115,8 @@ class Body(Static):
     def render_line(self, y: int) -> Strip:
         strip = super().render_line(y)
         for n, parts in enumerate(self.found):
-            style = Style.parse("black on yellow" if n == self.at else "underline yellow")
             for start, end in [(a, b) for line, a, b in parts if line == y]:
-                hit = [Segment(t, (st or Style()) + style) for t, st, _ in strip.crop(start, end)]
-                strip = Strip.join([strip.crop(0, start), Strip(hit), strip.crop(end)])
+                strip = marked(strip, start, end, now=n == self.at)
         return strip
 
     def on_resize(self) -> None:
@@ -88,9 +131,7 @@ class Page(VerticalScroll):
         Binding("k", "scroll_up", "Up", show=False),
         Binding("g", "scroll_home", "Top", show=False),
         Binding("G", "scroll_end", "Bottom", show=False),
-        Binding("slash", "search", "Search", tooltip="find in this text; a capital matches case"),
-        Binding("n", "next(1)", "Next", tooltip="the next match"),
-        Binding("N", "next(-1)", "Previous", tooltip="the match before"),
+        *FIND_KEYS,
         Binding(
             "y",
             "copy(0)",
@@ -100,11 +141,11 @@ class Page(VerticalScroll):
         Binding("Y", "copy(1)", "Copy output", tooltip="copy what the command printed"),
     ]
 
-    def __init__(self, frame: Widget | None = None, **options: str) -> None:
+    def __init__(self, **options: str) -> None:
         super().__init__(**options)
-        # whose border says what was found
-        self.frame = frame or self
         self.term = ""
+        # what is looked for and how much of it there is, for the border
+        self.found = ""
         # the scroll a search started from
         self.origin = 0
         # what y copies and what Y does: its name and its text
@@ -121,32 +162,17 @@ class Page(VerticalScroll):
     def look(self) -> None:
         """Finds the term in the lines as they are drawn, also where a wrap splits it."""
         body = self.query_one(Body)
-        text, where, lines = "", [], []
-        for y in range(body.size.height if self.term else 0):
-            line = Static.render_line(body, y).text
-            lines.append(line)
-            words = line.strip()
-            lead = len(line) - len(line.lstrip())
-            # a line that fills the width may go on in the next one, in the middle of a word
-            text += words + ("\n" if cell_len(line.rstrip()) >= body.size.width else " ")
-            where += [(y, lead + n) for n in range(len(words) + 1)]
-        pattern = r"\n?".join(r"[ \n]" if c == " " else re.escape(c) for c in self.term)
-        case = 0 if self.term != self.term.lower() else re.IGNORECASE
-        body.found = []
-        for m in re.finditer(pattern, text, case) if self.term else ():
-            spans = {}
-            for y, x in where[m.start() : m.end()]:
-                spans[y] = (spans.get(y, (x, x))[0], x + 1)
-            body.found.append(
-                [(y, cell_len(lines[y][:a]), cell_len(lines[y][:b])) for y, (a, b) in spans.items()]
-            )
+        rows = range(body.size.height if self.term else 0)
+        lines = [Static.render_line(body, y).text for y in rows]
+        body.found = matches(lines, body.size.width, self.term)
         body.at = min(body.at, max(len(body.found) - 1, 0))
         self.tell()
 
     def tell(self) -> None:
         body = self.query_one(Body)
         count = f"{body.at + 1} of {len(body.found)}" if body.found else "not found"
-        self.frame.border_subtitle = safe(f"/{self.term}  {count}") if self.term else ""
+        self.found = f"/{self.term}  {count}" if self.term else ""
+        self.post_message(FrameChanged())
         body.refresh()
         self.screen.refresh_bindings()
 
@@ -190,7 +216,6 @@ class Context(Page):
 
     def __init__(self) -> None:
         super().__init__(id="context")
-        self.border_title = "context"
         self.item: Item | None = None
         self.read_at: float | None = None
 
@@ -237,6 +262,52 @@ class Context(Page):
         self.show(shown or none, [("context", text)] if shown else [])
 
 
+class Memories(Rows):
+    """The list of memories: / goes to the one whose line has the text."""
+
+    BINDINGS = FIND_KEYS
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.term = self.found = ""
+        # each row's text, and the row a search started from
+        self.texts: list[str] = []
+        self.origin = 0
+
+    def hits(self) -> list[int]:
+        """The rows that have it, a capital matching case."""
+        fold = str if self.term != self.term.lower() else str.lower
+        return [n for n, text in enumerate(self.texts) if self.term in fold(text)]
+
+    def look(self) -> None:
+        hits = self.hits() if self.term else []
+        count = f"{hits.index(self.highlighted) + 1} of " if self.highlighted in hits else ""
+        count = f"{count}{len(hits)}" if hits else "not found"
+        self.found = f"/{self.term}  {count}" if self.term else ""
+        self.post_message(FrameChanged())
+        self.screen.refresh_bindings()
+
+    def find(self, term: str) -> None:
+        """The first from where the search started, as it is typed; none goes back there."""
+        self.term = term
+        hits = self.hits() if term else []
+        ahead = (n for n in hits if n >= self.origin)
+        if self.texts:
+            self.highlighted = next(ahead, hits[0] if hits else self.origin)
+        self.look()
+
+    def action_next(self, step: int) -> None:
+        if hits := self.hits() if self.term else []:
+            at = self.highlighted or 0
+            ahead = [n for n in hits if n > at] if step > 0 else [n for n in hits if n < at][::-1]
+            self.highlighted = (ahead or hits[:: step or 1])[0]
+        self.look()
+
+    def action_search(self) -> None:
+        self.origin = self.highlighted or 0
+        self.post_message(SearchAsked())
+
+
 class Memory(Vertical):
     """The memory a session was given: its index line by line, one file on Enter. Never written."""
 
@@ -255,8 +326,8 @@ class Memory(Vertical):
         self.reading = ""
 
     def compose(self) -> ComposeResult:
-        yield Rows()
-        yield Page(frame=self)
+        yield Memories()
+        yield Page()
 
     def on_mount(self) -> None:
         # the session list's own pace
@@ -323,7 +394,7 @@ class Memory(Vertical):
         named = {"MEMORY.md", *(name for _, _, name, _ in listed)}
         # a file the index does not name is one whose line was deleted: removed, to be swept
         loose = [(0, "", name, "not in the index") for name in sorted(files) if name not in named]
-        self.entries, options = [], []
+        self.entries, options, texts = [], [], []
         for n, title, name, rest in [*listed, *loose]:
             head = read_text(self.dir / name, 2000) if name in files else ""
             kind = MEMORY_TYPE.search(head.partition("\n---")[0] if head.startswith("---") else "")
@@ -337,6 +408,7 @@ class Memory(Vertical):
                 Text(age(files[name]) if name in files else "-", "dim"),
             )
             self.entries.append((n, name))
+            texts.append(f"{title} {name} {rest}")
             options.append(grid)
         if not options:
             s = self.session
@@ -350,6 +422,7 @@ class Memory(Vertical):
                 why = "no memory in it" if self.dir.is_dir() else "that directory is gone"
             options = [Option(Text(why, "dim"), disabled=True)]
         rows.set_options(options)
+        rows.texts = texts
         names = [name for _, name in self.entries]
         rows.highlighted = names.index(cursor) if cursor in names else 0 if names else None
         if self.reading not in files:
@@ -358,10 +431,7 @@ class Memory(Vertical):
             # plain text and never Markdown: a memory can carry a link, and nothing in it acts
             text = read_text(self.dir / self.reading)
             page.show(safe(text), [("memory", text)])
-        where = self.reading or tilde(str(self.dir or ""))
-        self.border_title = safe(f"memory  {where}".strip())
-        if not self.reading:
-            self.border_subtitle = ""
+        self.post_message(FrameChanged())
         within = self.has_focus_within
         rows.display, page.display = not self.reading, bool(self.reading)
         if within:

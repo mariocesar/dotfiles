@@ -12,6 +12,13 @@ file adds what is specific to cctop.
 nvim's ergonomics are valued where they help the owner move efficiently: the
 movements are already known. Give a new movement nvim's key before inventing one.
 
+The open session's panel keeps two questions apart: its top border has the tabs,
+what of the session is shown, and its bottom border how the open tab shows it.
+Another view of a session is another tab, never a level of detail. The keys go
+from the list to the panel only when the owner takes them there, with Enter, Tab,
+`z` or a click. Esc and `q` go back one step, and `q` quits only from the list.
+`/` looks in what has the keys. What the border says can also be clicked.
+
 Show a thing only when it is useful to know, never by default: context length
 when it is nearly full, the cache when it is about to go cold, a branch when it
 is not the default one.

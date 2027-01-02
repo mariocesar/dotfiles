@@ -324,7 +324,7 @@ def show_context(session: str) -> None:
     SESSION is its path, its id or the start of its id; without one, the session that asks.
     The last answered request is rebuilt from Claude Code's record of it, without asking a
     model. The total is exact, and so is what each step added; within a step it is divided by
-    length. A reference opens with cctop print. In cctop it is key 6.
+    length. A reference opens with cctop print. In cctop it is key 3.
     """
     from rich.console import Console  # noqa: PLC0415
 

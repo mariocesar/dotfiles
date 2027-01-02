@@ -159,7 +159,8 @@ def user_text(  # noqa: C901
         yield line(ts, "❯", "bold cyan", s if whole else clip(s, 2000), "cyan")
 
 
-MODES = ("full", "compact", "chat", "prompts")
+# how much of a transcript is shown, from the least
+DETAILS = ("prompts", "chat", "compact", "full")
 
 
 def excerpt(value: object, lines: int, chars: int = 2000) -> str:
@@ -169,13 +170,13 @@ def excerpt(value: object, lines: int, chars: int = 2000) -> str:
     return out + (f"\n… {more} more lines" if more > 0 else "")
 
 
-def render_block(rec: dict, b: dict, mode: str) -> Iterator[RenderableType]:  # noqa: C901, PLR0912
+def render_block(rec: dict, b: dict, detail: str) -> Iterator[RenderableType]:  # noqa: C901, PLR0912
     role = rec.get("type")
     if rec.get("isMeta") or role not in ("user", "assistant"):
         return
-    whole = mode == "whole"  # full with nothing cut, for a pipe or a pager
-    full = whole or mode == "full"
-    tools = full or mode == "compact"
+    whole = detail == "whole"  # full with nothing cut, for a pipe or a pager
+    full = whole or detail == "full"
+    tools = full or detail == "compact"
     ts = hms(rec.get("timestamp"))
     match role, b.get("type"):
         case "user", "text":
@@ -190,7 +191,7 @@ def render_block(rec: dict, b: dict, mode: str) -> Iterator[RenderableType]:  # 
         case "user", "tool_result" if full:
             body = result_text(b.get("content"))
             yield line("", "↳", "dim", body if whole else excerpt(body, 8), "dim")
-        case "assistant", "text" if mode != "prompts" and b.get("text", "").strip():
+        case "assistant", "text" if detail != "prompts" and b.get("text", "").strip():
             yield Text("")
             # without hyperlinks a link reads "its text (where it goes)"
             reply = Markdown(safe(b["text"]).plain, hyperlinks=False, code_theme="ansi_dark")
@@ -203,7 +204,7 @@ def render_block(rec: dict, b: dict, mode: str) -> Iterator[RenderableType]:  # 
             )
         case "assistant", "tool_use":
             name, i = b.get("name", "?"), b.get("input") or {}
-            # a write to Claude's memory outlasts the session, so no mode hides it
+            # a write to Claude's memory outlasts the session, so no detail hides it
             kept = name in ("Write", "Edit") and MEMORY.fullmatch(i.get("file_path") or "")
             if not (tools or kept):
                 return
@@ -220,14 +221,14 @@ def render_block(rec: dict, b: dict, mode: str) -> Iterator[RenderableType]:  # 
                 yield from render_value(i, 11)
 
 
-def record_lines(rec: dict, mode: str, day: str) -> tuple[str, list[RenderableType]]:
+def record_lines(rec: dict, detail: str, day: str) -> tuple[str, list[RenderableType]]:
     """A record's lines, under a divider when its day is not the day above, and that day."""
     lines = []
     try:
         for n, b in enumerate(blocks(rec)):
             mark = Style(meta={"entry": entry_key(rec, n, b)})
             # not the blank lines around a reply: they are no part of it
-            lines += [Styled(r, mark) if r else r for r in render_block(rec, b, mode)]
+            lines += [Styled(r, mark) if r else r for r in render_block(rec, b, detail)]
     except ODD:
         lines.append(Text("(a record of a shape cctop does not know)", "dim"))
     try:

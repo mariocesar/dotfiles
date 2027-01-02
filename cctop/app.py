@@ -30,7 +30,6 @@ from textual.widgets import Footer, Header, Input, OptionList, Static
 
 from .cards import SessionList
 from .config import recall, remember
-from .pages import Page
 from .records import (
     COST,
     Totals,
@@ -44,7 +43,7 @@ from .records import (
     tilde,
     transcript_meta,
 )
-from .render import MODES, grid, safe, transcript_text
+from .render import DETAILS, grid, safe, transcript_text
 from .sessions import (
     RATE_LIMITS,
     RUNTIME,
@@ -60,7 +59,7 @@ from .sessions import (
     seen,
     walk,
 )
-from .viewer import Viewer
+from .viewer import TABS, Viewer
 
 
 class Grip(Widget):
@@ -233,8 +232,8 @@ class Main(Screen):
             else b._replace(binding=replace(b.binding, show=False))
             for k, b in ours
         }
-        if (q := shown.get("q")) and self.app.opened:
-            shown["q"] = q._replace(binding=replace(q.binding, description="Close"))
+        if q := shown.get("q"):
+            shown["q"] = q._replace(binding=replace(q.binding, description=self.app.leaves))
         return shown
 
 
@@ -322,15 +321,9 @@ class Cctop(App):
     SessionList:focus > .option-list--option-highlighted { color: $block-cursor-foreground; }
     #viewer { width: 1fr; }
     #info { height: auto; padding: 0 1; background: $boost; }
-    Feed, Memory, #entry, #context {
-        height: 1fr;
-        border: round $panel-lighten-2;
-        border-title-color: $text-muted;
-        border-title-style: dim;
-        padding: 0 1;
-        scrollbar-size-vertical: 1;
-    }
-    Feed:focus, #entry:focus, #context:focus, Memory:focus-within { border: round $accent; }
+    #frame { height: 1fr; border: round $panel-lighten-2; }
+    #frame:focus-within { border: round $accent; }
+    Feed, Memory, #entry, #context { height: 1fr; padding: 0 1; scrollbar-size-vertical: 1; }
     #entry, #context, Memory, Memory > Page { display: none; }
     Memory > Rows { height: 1fr; border: none; padding: 0; scrollbar-size-vertical: 1; }
     Memory > Page { scrollbar-size-vertical: 1; }
@@ -346,30 +339,35 @@ class Cctop(App):
         Binding("z", "fullscreen", "Zoom", tooltip="show the transcript alone, or go back"),
         Binding("escape", "leave", "Back", show=False, priority=True),
         Binding("f", "follow", "Follow", tooltip="keep the transcript scrolled to its newest line"),
-        Binding("m", "mode", "Mode", tooltip="show the transcript in the next mode"),
+        # no footer for these: the panel's border shows each with its key
         *(
-            Binding(
-                str(n),
-                f"mode('{m}')",
-                f"Mode {m}",
-                show=False,
-                tooltip=f"show the transcript in {m} mode",
+            Binding(str(n), f"tab('{tab}')", tab.capitalize(), show=False, tooltip=f"show {what}")
+            for n, (tab, what) in enumerate(
+                zip(
+                    TABS,
+                    (
+                        "the selected row's transcript or output",
+                        "the memory the selected session was given",
+                        "what fills the selected session's or subagent's context",
+                    ),
+                    strict=True,
+                ),
+                1,
             )
-            for n, m in enumerate(MODES, 1)
         ),
         Binding(
-            "5",
-            "mode('memory')",
-            "Memory",
+            "plus,equals_sign",
+            "detail('+')",
+            "More detail",
             show=False,
-            tooltip="show the memory the selected session was given, or close it",
+            tooltip="show more of the transcript: prompts, chat, compact, full",
         ),
         Binding(
-            "6",
-            "mode('context')",
-            "Context",
+            "minus",
+            "detail('-')",
+            "Less detail",
             show=False,
-            tooltip="show what fills the selected session's or subagent's context, or close it",
+            tooltip="show less of the transcript: full, compact, chat, prompts",
         ),
         Binding(
             "a", "all", "Show finished", tooltip="also list finished workflows and idle subagents"
@@ -427,6 +425,8 @@ class Cctop(App):
         # each host's live records, None while unreachable; one watcher thread per host writes it
         self.remote: dict[str, list[dict] | None] = {}
         self.query_text = ""
+        # the keys go back there when the zoom ends
+        self.zoomed_from_list = False
         self._pending: Timer | None = None
         self._offered: tuple[str, ...] = ()
         self.list_width = int(recall("list-width") or 0)
@@ -450,9 +450,6 @@ class Cctop(App):
                 return bool(here and i.get("live") and not i.get("host"))
             case "follow":
                 return viewer.transcript is not None and viewer.feed.display
-            case "mode":
-                # also the way back from the memory and the context
-                return viewer.transcript is not None or bool(viewer.view)
             case "fullscreen":
                 return viewer.item is not None
             case "pager":
@@ -636,31 +633,36 @@ class Cctop(App):
             self.show(item, 0)
             self.looked_at(item)
 
+    def on_entered(self) -> None:
+        if not self.live_only:
+            self.viewer.pane.focus()
+
     def action_fullscreen(self) -> None:
         if self.screen.maximized:
             self.screen.minimize()
-            self.sessions.focus()
+            if self.zoomed_from_list:
+                self.sessions.focus()
         else:
+            self.zoomed_from_list = not self.viewer.has_focus_within
             self.screen.maximize(self.viewer, container=False)
             self.viewer.pane.focus()
             self.looked_at(self.viewer.item)
 
     @property
-    def opened(self) -> bool:
-        """Whether something is open that was not there at the start: q closes it first."""
-        over = self.screen.maximized or self.screen.query("HelpPanel")
-        return bool(over) or not self.viewer.feed.display
+    def leaves(self) -> str:
+        """What q does where the keys are: one step back like Esc, and out from the list."""
+        if self.screen.query("HelpPanel"):
+            return "Close"
+        return "Back" if self.viewer.has_focus_within else "Quit"
 
     def action_close(self) -> None:
-        """q as in nvim's man pages: it closes what was opened, the innermost first, or quits."""
-        if not self.opened:
+        if self.leaves == "Quit":
             self.exit()
-        elif self.focused is self.sessions and not self.screen.query("HelpPanel"):
-            self.viewer.set_mode(self.viewer.mode)
         else:
             self.action_leave()
 
     def action_leave(self) -> None:
+        """One step back: from an entry or a memory to its tab, from there to the list."""
         if isinstance(self.screen, ModalScreen):
             # this binding has priority, so the palette or a preview would never see its own Esc
             raise SkipAction
@@ -668,24 +670,19 @@ class Cctop(App):
             self.action_hide_help_panel()
             return
         if self.focused is self.viewer.query_one("#search"):
-            if isinstance(page := self.viewer.pane, Page):
-                page.find("")
+            self.viewer.pane.find("")
             self.viewer.pane.focus()
             return
-        memory = self.viewer.memory
-        views = (self.viewer.context, self.viewer.query_one("#entry"))
-        if memory.has_focus_within or any(v.has_focus for v in views):
-            # one step back: from a memory to the list, from there or another to the transcript
-            if memory.display and memory.reading:
-                memory.read("")
-            else:
-                self.viewer.set_mode(self.viewer.mode)
-            return
-        if self.screen.maximized:
-            self.screen.minimize()
-        elif self.query_text or self.focused is self.filter:
+        if self.viewer.has_focus_within:
+            if self.viewer.step_back():
+                return
+            # what was looked for is not marked for the next time
+            self.viewer.pane.term = ""
+            self.viewer.pane.look()
+        else:
             self.filter.value = ""
             self.filter.remove_class("active")
+        self.screen.minimize()
         self.sessions.focus()
 
     @property
@@ -899,16 +896,21 @@ class Cctop(App):
         if self.viewer.feed.display:
             self.viewer.feed.follow = not self.viewer.feed.follow
 
-    def action_mode(self, mode: str | None = None) -> None:
+    def action_tab(self, tab: str) -> None:
+        if not self.live_only:  # it has no panel
+            self.viewer.open_tab(tab)
+
+    def action_detail(self, detail: str) -> None:
+        """More or less of the transcript, stopping at the ends, or the level that was clicked."""
         viewer = self.viewer
-        if mode in ("memory", "context") and self.live_only:
-            return  # no transcript panel shows there, and a hidden view would take the keys
-        if mode and mode == viewer.view:
-            mode = None
-        # m steps to the next mode; from a view m and its own key go back to the transcript's
-        step = 0 if viewer.view else 1
-        viewer.set_mode(mode or MODES[(MODES.index(viewer.mode) + step) % len(MODES)])
-        remember("mode", viewer.mode)
+        if self.live_only or not (viewer.transcript and viewer.feed.display):
+            return
+        at = DETAILS.index(viewer.detail)
+        step = {"+": at + 1, "-": at - 1}
+        at = step[detail] if detail in step else DETAILS.index(detail)
+        if 0 <= at < len(DETAILS):
+            viewer.set_detail(DETAILS[at])
+            remember("mode", viewer.detail)
 
     def action_usage(self) -> None:
         usage = self.query_one(Usage)
