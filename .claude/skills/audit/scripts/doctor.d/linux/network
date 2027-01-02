@@ -55,6 +55,19 @@ firewall() {
 }
 check firewall "sudo ufw enable"
 
+# Docker's own rules let them past ufw.
+published-ports() {
+    docker ps --format '{{.Names}} {{.Ports}}' | awk '
+        {for (i = 2; i <= NF; i++) if ($i ~ /^(0\.0\.0\.0|\[::\]):/ && match($i, /:[0-9-]+->/)) {
+            port = substr($i, RSTART + 1, RLENGTH - 3)
+            if (!seen[$1, port]++) list = list ", " $1 " " port
+        }}
+        END {if (list) print "open on every address:", substr(list, 3)}'
+}
+if has docker; then
+    check published-ports "recreate the container and its network, since daemon.json publishes on 127.0.0.1; if the project names 0.0.0.0, change it there"
+fi
+
 # Both forms ask systemd-resolved, so the link changes no DNS server; Tailscale needs it for MagicDNS.
 resolv-conf() {
     server=$(awk '/^nameserver/ {print $2}' /etc/resolv.conf)

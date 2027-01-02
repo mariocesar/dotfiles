@@ -13,7 +13,7 @@ folders() {
 
 case $(uname -s) in
 Linux)
-    facts='boot memory heat updates listening published capped-kills disks docker-disk space'
+    facts='boot memory heat updates listening capped-kills disks docker-disk space'
 
     boot() {
         systemd-analyze | awk '/^Startup finished/ {print $NF, "in all"}'
@@ -43,10 +43,6 @@ Linux)
             {name = "unnamed"; if (match($0, /\(\("[^"]+/)) name = substr($0, RSTART + 3, RLENGTH - 3)
              if (!seen[name, $1, port]++) ports[name] = ports[name] " " $1 "/" port}
             END {for (name in ports) {if (split(ports[name], p, " ") > 6) ports[name] = " " p[1] " " p[2] " and " length(p) - 2 " more"; print name ports[name]}}' | sort
-    }
-    # Docker's published ports go around the firewall.
-    published() {
-        docker ps --format '{{.Names}} {{.Ports}}' | grep -E '0\.0\.0\.0|\[::\]' | sed -E 's/ .*0\.0\.0\.0:([0-9]+).*/ \1/' || [ ${PIPESTATUS[0]} -eq 0 ]
     }
     capped-kills() {
         journalctl _TRANSPORT=kernel --since -7d -q --no-pager -o cat | awk '

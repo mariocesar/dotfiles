@@ -1,0 +1,24 @@
+{
+    "default-network-opts": {
+        "bridge": {
+            "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"
+        }
+    },
+    "dns": [
+        "1.1.1.1",
+        "8.8.8.8"
+    ],
+    "ip": "127.0.0.1",
+    "ipv6": false,
+    "log-driver": "json-file",
+    "log-opts": {
+        "max-file": "3",
+        "max-size": "10m"
+    },
+    "runtimes": {
+        "nvidia": {
+            "args": [],
+            "path": "nvidia-container-runtime"
+        }
+    }
+}
