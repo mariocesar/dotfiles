@@ -50,24 +50,24 @@ IMAGE = 6000  # an image's weight in characters, whatever its bytes
 
 # what a session starts with, then its conversation: the color of each part
 GIVEN = {
-    "system prompt": "bright_black",
-    "tools": "blue",
-    "tools to load": "bright_blue",
-    "MCP instructions": "bright_blue",
-    "instructions": "cyan",
-    "memory": "cyan",
-    "skills": "bright_cyan",
-    "agent types": "bright_cyan",
+    "system prompt": "color(244)",
+    "tools": "color(111)",
+    "tools to load": "color(168)",
+    "MCP instructions": "color(142)",
+    "instructions": "color(130)",
+    "memory": "color(37)",
+    "skills": "color(177)",
+    "agent types": "color(85)",
 }
 SAID = {
-    "summary": "white",
-    "you": "bright_white",
-    "replies": "green",
-    "thinking": "magenta",
-    "calls": "yellow",
-    "results": "dark_orange",
-    "other agents": "bright_magenta",
-    "reminders": "bright_black",
+    "summary": "color(211)",
+    "you": "color(255)",
+    "replies": "color(28)",
+    "thinking": "color(134)",
+    "calls": "color(220)",
+    "results": "color(208)",
+    "other agents": "color(116)",
+    "reminders": "color(32)",
 }
 # where the text of a part names each thing in it
 NAMED = {
